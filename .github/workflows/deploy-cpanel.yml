@@ -46,7 +46,7 @@ jobs:
           case "$URL" in http*://*) ;; *) URL="https://${URL}";; esac
           case "$URL" in https://*) ;; *) echo "CPANEL_URL debe usar https"; exit 1;; esac
           call() {
-            curl -sS -G --max-time 120 -w '\nHTTP %{http_code}\n' \
+            curl -sS -G -L --max-time 120 -w '\nHTTP %{http_code} -> %{url_effective}\n' \
               -H "Authorization: cpanel ${USER_}:${TOKEN}" \
               --data-urlencode "repository_root=${ROOT}" \
               "${@:2}" --url "${URL}/execute/$1"
