@@ -1,0 +1,49 @@
+name: Deploy a cPanel
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-cpanel
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+        working-directory: server
+      - run: npm test
+        working-directory: server
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Actualizar repositorio en cPanel y desplegar
+        env:
+          CPANEL_URL: ${{ secrets.CPANEL_URL }}
+          CPANEL_USER: ${{ secrets.CPANEL_USER }}
+          CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
+          CPANEL_REPO_ROOT: ${{ secrets.CPANEL_REPO_ROOT }}
+        run: |
+          set -euo pipefail
+          call() {
+            curl -fsS -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_API_TOKEN" \
+              --data-urlencode "repository_root=$CPANEL_REPO_ROOT" \
+              "$CPANEL_URL/execute/$1" "${@:2}"
+          }
+          update=$(call VersionControl/update --data-urlencode "branch=main")
+          echo "$update" | jq -e '.status == 1' > /dev/null || { echo "$update" | jq '.errors'; exit 1; }
+          deploy=$(call VersionControlDeployment/create)
+          echo "$deploy" | jq -e '.status == 1' > /dev/null || { echo "$deploy" | jq '.errors'; exit 1; }
+          echo "Despliegue encolado en cPanel."

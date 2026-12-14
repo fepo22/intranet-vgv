@@ -1,0 +1,1071 @@
+import { getState, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp } from "./data/store.js";
+import { renderShell, toggleNavGroup, moveNavItem, resetNavOrder } from "./components/layout.js";
+import { escapeHtml } from "./components/ui.js";
+import { renderDashboard, renderAgingDetail, agingTitle, agingCsv } from "./views/dashboard.js";
+import { renderDrivers, renderUsers, renderVehicles } from "./views/master-data.js";
+import { renderFollowUpForm, renderQuotationDetail, renderRequestDetail, renderRequestForm, renderRequests, renderSalesNoteDetail, requestLineRow } from "./views/requests.js";
+import { renderAssignmentForm, renderAssignments, renderPickupForm, renderRequestPrint, renderStopForm, renderStops, renderValidation, renderValidationForm } from "./views/logistics.js";
+import { guideRequestOption, renderGuideDetail, renderGuideForm, renderGuides, renderPlanDetail, renderPlanForm, renderPlans, renderReopenGuideForm } from "./views/plans-guides.js";
+import { renderDeliveryForm, renderDriverView } from "./views/driver.js";
+import { renderDeliveries, renderResolveCaseForm } from "./views/deliveries.js";
+import { renderIncidentForm, renderIncidents } from "./views/incidents.js";
+import { renderAudit } from "./views/audit.js";
+import { renderGps } from "./views/gps.js";
+import { renderPurchaseOrderDetail, renderCommitmentDetail, renderOcDetail, renderSupplierDetail, renderSupplyRequests, renderSupplyForm, supplyLineRow } from "./views/procurement.js";
+import { renderPlanningInbox } from "./views/planning-inbox.js";
+import { MAINTENANCE_EDIT_ROLES, renderMaintenance, renderMaintenanceDetail, renderMaintenanceForm } from "./views/maintenance.js";
+import { renderInventory } from "./views/inventory.js";
+
+let inventoryFilters = { query: "", warehouse: "", page: 1 };
+
+const routeViews = {
+  dashboard: renderDashboard,
+  users: renderUsers,
+  vehicles: renderVehicles,
+  drivers: renderDrivers,
+  "commercial-requests": renderRequests,
+  "supply-requests": renderSupplyRequests,
+  "planning-inbox": renderPlanningInbox,
+  requests: renderRequests,
+  validation: renderValidation,
+  assignments: renderAssignments,
+  stops: renderStops,
+  guides: renderGuides,
+  plans: renderPlans,
+  driver: renderDriverView,
+  deliveries: renderDeliveries,
+  incidents: renderIncidents,
+  maintenance: renderMaintenance,
+  inventory: () => renderInventory(inventoryFilters),
+  audit: renderAudit,
+  gps: renderGps
+};
+
+let toastMessage = "";
+let toastTimer;
+let adminSession = null;
+let authMessage = "";
+let loggingOut = false;
+let sessionTimer = null;
+
+function currentRoute() {
+  return window.location.hash.replace(/^#\/?/, "") || "dashboard";
+}
+
+function renderApp() {
+  if (!adminSession) {
+    renderLogin(authMessage);
+    return;
+  }
+  const route = currentRoute();
+  const view = routeViews[route] || renderDashboard;
+  document.getElementById("app").innerHTML = renderShell(route, view(), toastMessage, adminSession.username);
+}
+
+function renderLogin(error = "") {
+  document.getElementById("app").innerHTML = `
+    <main class="auth-screen">
+      <section class="auth-card" aria-labelledby="auth-title">
+        <div class="auth-brand">
+          <div class="auth-brand__mark">VGV</div>
+          <div><strong>Intranet VGV</strong><small>Gestión logística</small></div>
+        </div>
+        <p class="eyebrow">Acceso seguro</p>
+        <h1 id="auth-title">Iniciar sesión</h1>
+        <p class="auth-copy">Ingresa con tu cuenta de administrador para continuar.</p>
+        ${error ? `<div class="form-error" role="alert">${escapeHtml(error)}</div>` : ""}
+        <form class="stack-form auth-form" data-form="admin-login">
+          <label class="field">
+            <span>Nombre de usuario</span>
+            <input name="username" type="text" autocomplete="username" maxlength="80" required autofocus>
+          </label>
+          <label class="field">
+            <span>Contraseña</span>
+            <input name="password" type="password" autocomplete="current-password" maxlength="256" required>
+          </label>
+          <button type="submit" class="button button--primary">Ingresar</button>
+        </form>
+        <p class="auth-footnote">Si no tienes acceso, contacta al responsable del sistema.</p>
+      </section>
+    </main>
+  `;
+}
+
+function renderAuthLoading() {
+  document.getElementById("app").innerHTML = `
+    <main class="auth-screen">
+      <div class="auth-loading" role="status">Comprobando sesión...</div>
+    </main>
+  `;
+}
+
+function expireAdminSession(message) {
+  window.clearTimeout(sessionTimer);
+  sessionTimer = null;
+  adminSession = null;
+  authMessage = message;
+  restoring = true;
+  renderLogin(message);
+}
+
+async function apiFetch(url, options = {}) {
+  const response = await fetch(url, { ...options, cache: "no-store" });
+  if (response.status === 401 && adminSession) {
+    expireAdminSession("Tu sesión expiró. Inicia sesión nuevamente.");
+    throw new Error("Tu sesión expiró. Inicia sesión nuevamente.");
+  }
+  return response;
+}
+
+async function submitAdminLogin(form) {
+  const button = form.querySelector('button[type="submit"]');
+  const formData = new FormData(form);
+  button.disabled = true;
+  button.textContent = "Ingresando...";
+  try {
+    const response = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: formData.get("username"), password: formData.get("password") }),
+      cache: "no-store"
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "No se pudo iniciar sesión.");
+    authMessage = "";
+    await restoreAdminApp(payload.admin, payload.expiresInSeconds);
+  } catch (error) {
+    authMessage = error.message === "Failed to fetch"
+      ? "No se pudo conectar con el servidor."
+      : error.message;
+    renderLogin(authMessage);
+  } finally {
+    if (button.isConnected) {
+      button.disabled = false;
+      button.textContent = "Ingresar";
+    }
+  }
+}
+
+async function logoutAdmin() {
+  if (!adminSession || loggingOut) return;
+  loggingOut = true;
+  try {
+    const response = await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
+    const payload = await response.json().catch(() => ({}));
+    window.clearTimeout(sessionTimer);
+    sessionTimer = null;
+    adminSession = null;
+    authMessage = response.ok ? "" : payload.error || "La sesión local se cerró, pero el servidor no confirmó su revocación.";
+    if (response.ok) {
+      window.location.replace("/");
+      return;
+    }
+    loggingOut = false;
+    restoring = true;
+    renderLogin(authMessage);
+  } catch (error) {
+    loggingOut = false;
+    showToast(error.message === "Failed to fetch" ? "No se pudo conectar para cerrar sesión." : error.message);
+  }
+}
+
+function navigate(route) {
+  if (currentRoute() === route) {
+    renderApp();
+    return;
+  }
+  window.location.hash = `/${route}`;
+}
+
+function showToast(message) {
+  toastMessage = message;
+  renderApp();
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toastMessage = "";
+    document.querySelector(".toast-region")?.replaceChildren();
+  }, 3600);
+}
+
+function openModal(title, content, subtitle = "") {
+  const root = document.getElementById("modal-root");
+  if (!root) return;
+  root.innerHTML = `
+    <div class="modal-backdrop" data-action="backdrop-close">
+      <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <header class="modal-header">
+          <div><h2 id="modal-title">${escapeHtml(title)}</h2>${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ""}</div>
+          <button type="button" class="icon-button modal-close" data-action="close-modal" aria-label="Cerrar ventana">×</button>
+        </header>
+        <div class="modal-body">${content}</div>
+      </section>
+    </div>
+  `;
+  root.querySelector("input:not([type=hidden]), select, textarea, button")?.focus();
+  const guideForm = root.querySelector('form[data-form="guide"]');
+  if (guideForm) syncGuideParty(guideForm);
+  root.querySelectorAll(".validation-line").forEach(updateStockAlert);
+}
+
+function syncGuideParty(form) {
+  const option = form.querySelector("[data-guide-request]")?.selectedOptions[0];
+  const client = form.querySelector("[data-guide-client]");
+  const rut = form.querySelector("[data-guide-rut]");
+  if (!client || !rut) return;
+  const linked = Boolean(option?.value);
+  client.readOnly = linked;
+  rut.readOnly = linked;
+  if (linked) {
+    client.value = option.dataset.client || "";
+    rut.value = option.dataset.rut || "";
+  }
+}
+
+function closeModal() {
+  const root = document.getElementById("modal-root");
+  if (root) root.innerHTML = "";
+}
+
+function requireRole(roles) {
+  if (!roles.includes(getState().activeRole)) {
+    throw new Error("Esta acción no está habilitada para el perfil de demostración seleccionado.");
+  }
+}
+
+function requestProductsChanged(nvId) {
+  const state = getState();
+  const note = state.salesNotes.find((item) => item.id === nvId);
+  if (!note) return;
+  const client = document.getElementById("request-client");
+  if (client) client.value = `${note.client} · ${note.clientRut || "RUT pendiente"}`;
+  const seller = document.getElementById("request-seller");
+  if (seller) seller.value = note.seller;
+  const noteLines = Array.isArray(note.lines) ? note.lines : [];
+  document.querySelectorAll("[data-product-select]").forEach((select) => {
+    const previous = select.value;
+    select.innerHTML = noteLines.map((line) => `<option value="${escapeHtml(line.code)}">${escapeHtml(line.product)} · ${escapeHtml(line.code)}</option>`).join("");
+    if (noteLines.some((line) => line.code === previous)) select.value = previous;
+  });
+}
+
+function updateDeliveryRequirements(form) {
+  const result = form.querySelector("[data-delivery-result]")?.value;
+  const evidenceInput = form.querySelector('input[name="evidence"]');
+  const observationInput = form.querySelector('textarea[name="observation"]');
+  const observationLabel = form.querySelector("[data-observation-required]");
+  const evidenceLabel = form.querySelector("[data-delivery-evidence]");
+  const rule = form.querySelector("[data-delivery-rule]");
+  const needsObservation = result === "Parcial" || result === "No recepcionada";
+  const needsPhoto = result === "Completa" || result === "Parcial";
+  if (evidenceInput) evidenceInput.required = needsPhoto;
+  if (observationInput) observationInput.required = needsObservation;
+  if (observationLabel) observationLabel.textContent = needsObservation ? "· obligatoria" : "· opcional";
+  if (evidenceLabel) evidenceLabel.hidden = !needsPhoto;
+  if (rule) {
+    rule.textContent = result === "No recepcionada"
+      ? "No se solicita fotografía. La observación obligatoria permite cerrar la planificación si las demás guías cumplen su requisito."
+      : result === "Parcial"
+        ? "Se requiere fotografía y observación. Se generará automáticamente un caso de revisión."
+        : "Se requiere una fotografía de respaldo.";
+  }
+}
+
+function filterPanelRows(panel) {
+  const query = panel.querySelector("[data-search-table]")?.value.trim().toLowerCase() || "";
+  const status = panel.querySelector("[data-filter-status]")?.value || "";
+  const requestFilter = panel.querySelector("[data-filter-request]")?.value || "all";
+  const party = panel.querySelector("[data-filter-party]")?.value.trim().toLowerCase() || "";
+  const date = panel.querySelector("[data-filter-date]")?.value || "";
+  const seller = panel.querySelector("[data-filter-seller]")?.value.trim().toLowerCase() || "";
+  const sellerExact = panel.querySelector("[data-filter-seller-exact]")?.value || "";
+  const nv = panel.querySelector("[data-filter-nv]")?.value.trim().toLowerCase() || "";
+  const product = panel.querySelector("[data-filter-product]")?.value.trim().toLowerCase() || "";
+  const from = panel.querySelector("[data-filter-from]")?.value || "";
+  const to = panel.querySelector("[data-filter-to]")?.value || "";
+  let visible = 0;
+  panel.querySelectorAll("[data-search-row]").forEach((row) => {
+    const matchesText = !query || row.textContent.toLowerCase().includes(query);
+    const matchesStatus = !status || row.dataset.status === status;
+    const matchesRequestFilter = requestFilter === "all"
+      || row.dataset.requestType === requestFilter
+      || (requestFilter === "pending-validation" && row.dataset.status === "Pendiente de validación")
+      || (requestFilter === "planning-ready" && row.dataset.planningReady === "true");
+    const matchesParty = !party || (row.dataset.party || "").includes(party);
+    const matchesDate = !date || row.dataset.requestDate === date;
+    const rowDate = row.dataset.requestDate || "";
+    const matchesRange = (!from || (rowDate && rowDate >= from)) && (!to || (rowDate && rowDate <= to));
+    const matchesSeller = (!seller || (row.dataset.seller || "").includes(seller)) && (!sellerExact || row.dataset.seller === sellerExact);
+    const matchesNv = !nv || (row.dataset.nv || "").includes(nv);
+    const matchesProduct = !product || (row.dataset.product || "").includes(product);
+    row.hidden = !matchesText || !matchesStatus || !matchesRequestFilter || !matchesParty || !matchesDate || !matchesRange || !matchesSeller || !matchesNv || !matchesProduct;
+    if (!row.hidden) visible += 1;
+  });
+  const counter = panel.querySelector("[data-visible-count]");
+  if (counter) counter.textContent = `${visible} de ${panel.querySelectorAll("[data-search-row]").length}`;
+}
+
+function updateGuideRequestOptions(form) {
+  const planId = form.querySelector("[data-guide-plan]")?.value;
+  const requestSelect = form.querySelector("[data-guide-request]");
+  if (!requestSelect) return;
+  const selectedRequestId = requestSelect.value;
+  const requests = getState().requests.filter((request) =>
+    request.planId === planId && request.type !== "Abastecimiento" && !request.guideId
+  );
+  requestSelect.innerHTML = `<option value="">Sin solicitud asociada</option>${requests.map((request) => guideRequestOption(request)).join("")}`;
+  if (requests.some((request) => request.id === selectedRequestId)) requestSelect.value = selectedRequestId;
+  syncGuideParty(form);
+}
+
+function updatePlanSelectionReview(form) {
+  const preview = form.querySelector("#plan-selection-review");
+  if (!preview) return;
+  const state = getState();
+  const selectedIds = Array.from(form.querySelectorAll('input[name="requestIds"]:checked'), (input) => input.value);
+  const requests = selectedIds.map((id) => state.requests.find((request) => request.id === id)).filter(Boolean);
+  if (!requests.length) {
+    preview.innerHTML = "<strong>Revisión previa</strong><span>Selecciona solicitudes para revisar el conjunto antes de confirmar.</span>";
+    return;
+  }
+  preview.innerHTML = `
+    <strong>Conjunto seleccionado · ${requests.length} solicitud(es)</strong>
+    <ul>${requests.map((request) => `<li><b>${escapeHtml(request.id)} · ${escapeHtml(request.type || "Comercial")}</b>
+      <span>${request.type === "Abastecimiento" ? `${escapeHtml(request.originLocation)} → ${escapeHtml(request.destination)}` : `${escapeHtml(request.nvId)} · ${escapeHtml(request.client)} · ${escapeHtml(request.destination || "—")}`}</span>
+      <small>${request.lines.map((line) => `${escapeHtml(line.product)} · ${line.requested}${line.unit ? ` ${escapeHtml(line.unit)}` : ""}`).join(" / ")}</small></li>`).join("")}</ul>
+  `;
+}
+
+function selectedFileName(form, fieldName = "evidence") {
+  return form.querySelector(`input[name="${fieldName}"]`)?.files?.[0]?.name || "";
+}
+
+function handleSubmit(event) {
+  const form = event.target.closest("form[data-form]");
+  if (!form) return;
+  event.preventDefault();
+  const data = new FormData(form);
+  const activeRole = getState().activeRole;
+  try {
+    switch (form.dataset.form) {
+      case "inventory-filter":
+        inventoryFilters = { query: String(data.get("query") || ""), warehouse: String(data.get("warehouse") || ""), page: 1 };
+        renderApp();
+        return;
+      case "request": {
+        requireRole(["Comercial", "Gerencia"]);
+        const codes = data.getAll("productCode[]");
+        const quantities = data.getAll("quantity[]");
+        const request = createRequest({
+          nvId: data.get("nvId"),
+          seller: data.get("seller"),
+          requiredDate: data.get("requiredDate"),
+          destination: data.get("destination"),
+          notes: data.get("notes"),
+          createdBy: getActiveUserName(),
+          lines: codes.map((code, index) => ({ code, quantity: Number(quantities[index]) }))
+        });
+        closeModal();
+        showToast(`Solicitud ${request.id} creada en memoria.`);
+        return;
+      }
+      case "supply-request": {
+        requireRole(["Abastecimiento", "Gerencia"]);
+        const products = data.getAll("product[]");
+        const quantities = data.getAll("quantity[]");
+        const units = data.getAll("unit[]");
+        const request = createSupplyRequest({
+          purchaseOrderId: data.get("purchaseOrderId"),
+          supplyType: data.get("supplyType"),
+          operationType: data.get("operationType"),
+          requiredDate: data.get("requiredDate"),
+          originLocation: data.get("originLocation"),
+          destination: data.get("destination"),
+          notes: data.get("notes"),
+          lines: products.map((product, index) => ({
+            product,
+            quantity: Number(quantities[index]),
+            unit: units[index]
+          }))
+        }, getActiveUserName());
+        closeModal();
+        navigate("supply-requests");
+        showToast(`Solicitud de abastecimiento ${request.id} creada.`);
+        return;
+      }
+      case "validation": {
+        requireRole(["Logística", "Gerencia"]);
+        const requestId = form.dataset.requestId;
+        const request = getState().requests.find((item) => item.id === requestId);
+        const lines = {};
+        request.lines.forEach((line) => {
+          lines[line.id] = {
+            available: data.get(`available_${line.id}`),
+            maquila: data.get(`maquila_${line.id}`),
+            note: data.get(`note_${line.id}`)
+          };
+        });
+        const updated = saveValidation(requestId, lines, activeRole);
+        closeModal();
+        showToast(`${updated.id}: validación guardada.`);
+        return;
+      }
+      case "plan": {
+        requireRole(["Logística", "Gerencia"]);
+        const plan = createPlan({
+          name: data.get("name"),
+          date: data.get("date"),
+          requestIds: data.getAll("requestIds")
+        }, activeRole);
+        closeModal();
+        navigate("plans");
+        showToast(`Planificación ${plan.id} creada; asigna recursos antes de incorporar guías.`);
+        return;
+      }
+      case "assignment": {
+        requireRole(["Logística", "Gerencia"]);
+        const plan = assignPlanResources(form.dataset.planId, data.get("vehicleId"), data.get("driverId"), data.get("reason"), activeRole);
+        closeModal();
+        showToast(`Recursos actualizados para toda la planificación ${plan.id}.`);
+        return;
+      }
+      case "guide": {
+        requireRole(["Facturación", "Logística", "Gerencia"]);
+        const guide = addGuideToPlan(data.get("planId"), {
+          requestId: data.get("requestId") || "",
+          guideNumber: data.get("guideNumber"),
+          issueDate: data.get("issueDate"),
+          client: data.get("client"),
+          clientRut: data.get("clientRut"),
+          reference: data.get("reference"),
+          issuedBy: data.get("issuedBy")
+        }, activeRole);
+        closeModal();
+        showToast(`Simulación: referencia ${guide.guideNumber} registrada en ${guide.planId}. No se consultó Compudata.`);
+        return;
+      }
+      case "stop": {
+        requireRole(["Logística", "Gerencia"]);
+        const stop = addStop(data.get("planId"), {
+          type: data.get("type"),
+          name: data.get("name"),
+          address: data.get("address")
+        }, activeRole);
+        closeModal();
+        showToast(`Punto ${stop.id} agregado al recorrido.`);
+        return;
+      }
+      case "pickup": {
+        requireRole(["Conductor", "Gerencia"]);
+        const stop = recordPickup(form.dataset.stopId, data.get("result"), selectedFileName(form), activeRole);
+        closeModal();
+        showToast(`Retiro ${stop.status.toLowerCase()} registrado (demo).`);
+        return;
+      }
+      case "delivery": {
+        requireRole(["Conductor", "Gerencia"]);
+        const result = recordDelivery(form.dataset.guideId, data.get("result"), data.get("observation"), selectedFileName(form), activeRole);
+        closeModal();
+        showToast(result.plan?.status === "Cerrada"
+          ? `Entrega registrada; ${result.plan.id} cumple el criterio de cierre.`
+          : result.createdCase
+            ? `Entrega registrada; se creó el caso ${result.createdCase.id}.`
+            : "Entrega registrada en memoria.");
+        return;
+      }
+      case "reopen-guide": {
+        requireRole(["Administrativo", "Gerencia"]);
+        const guide = reopenGuide(form.dataset.guideId, data.get("reason"), activeRole);
+        closeModal();
+        showToast(`Guía ${guide.externalId} reabierta para revisión documental.`);
+        return;
+      }
+      case "resolve-case": {
+        requireRole(["Logística", "Gerencia"]);
+        resolveReviewCase(form.dataset.caseId, data.get("resolution"), data.get("note"), activeRole);
+        closeModal();
+        showToast("Resolución de demostración registrada.");
+        return;
+      }
+      case "note-follow-up": {
+        requireRole(["Comercial", "Gerencia"]);
+        const entry = saveNoteFollowUp(form.dataset.nvId, { comment: data.get("comment"), nextDelivery: data.get("nextDelivery") }, getActiveUserName());
+        closeModal();
+        showToast(`${entry.nvId}: seguimiento guardado${entry.nextDelivery ? `, próxima entrega ${entry.nextDelivery}` : ""}.`);
+        return;
+      }
+      case "incident": {
+        requireRole(["Conductor", "Logística", "Gerencia"]);
+        const incident = createIncident({
+          planId: data.get("planId"),
+          guideId: data.get("guideId"),
+          type: data.get("type"),
+          description: data.get("description"),
+          evidence: selectedFileName(form)
+        }, activeRole);
+        closeModal();
+        showToast(`Incidencia ${incident.id} registrada.`);
+        return;
+      }
+      case "maintenance": {
+        requireRole(MAINTENANCE_EDIT_ROLES);
+        const record = createMaintenanceRecord({
+          vehicleId: data.get("vehicleId"),
+          kind: data.get("kind"),
+          date: data.get("date"),
+          mileage: data.get("mileage"),
+          description: data.get("description"),
+          provider: data.get("provider") || "",
+          cost: data.get("cost"),
+          nextDate: data.get("nextDate") || "",
+          nextMileage: data.get("nextMileage")
+        }, activeRole);
+        closeModal();
+        showToast(`${record.kind} ${record.id} registrada.`);
+        return;
+      }
+      default:
+        throw new Error("No se reconoce el formulario de demostración.");
+    }
+  } catch (error) {
+    const errorNode = form.querySelector(".form-error");
+    if (errorNode) {
+      errorNode.textContent = error.message;
+      errorNode.hidden = false;
+    } else {
+      form.insertAdjacentHTML("afterbegin", `<div class="form-error" role="alert">${escapeHtml(error.message)}</div>`);
+    }
+  }
+}
+
+function showDetailModal(title, renderer, id) {
+  openModal(title, renderer(id));
+}
+
+function handleAction(button, event) {
+  const action = button.dataset.action;
+  const id = button.dataset.id;
+  switch (action) {
+    case "refresh-stock":
+      loadStock(true);
+      break;
+    case "inventory-page":
+      inventoryFilters.page = Number(button.dataset.page);
+      renderApp();
+      break;
+    case "logout":
+      logoutAdmin();
+      break;
+    case "refresh-sales-notes":
+      requireRole(["Comercial", "Gerencia"]);
+      loadSalesNotes("/api/notas-pendientes/refrescar", { method: "POST" }, "Pendientes actualizados desde la última carga de Compudata.");
+      break;
+    case "upload-sales-notes":
+      requireRole(["Comercial", "Gerencia"]);
+      document.getElementById("sales-notes-file")?.click();
+      break;
+    case "toggle-sidebar":
+      document.body.classList.toggle("nav-open");
+      break;
+    case "close-sidebar":
+      document.body.classList.remove("nav-open");
+      break;
+    case "close-modal":
+      closeModal();
+      break;
+    case "backdrop-close":
+      if (button === event.target) closeModal();
+      break;
+    case "new-request":
+      requireRole(["Comercial", "Gerencia"]);
+      openModal("Crear solicitud de despacho", renderRequestForm(), "Referencia NV");
+      break;
+    case "new-request-from-note":
+      requireRole(["Comercial", "Gerencia"]);
+      openModal("Crear solicitud desde Nota de Venta", renderRequestForm(id), "La NV se conserva como referencia de origen");
+      break;
+    case "new-supply-request":
+      requireRole(["Abastecimiento", "Gerencia"]);
+      openModal("Crear solicitud de abastecimiento", renderSupplyForm(), "Solicitud independiente · datos capturados manualmente");
+      break;
+    case "new-supply-from-order":
+      requireRole(["Abastecimiento", "Gerencia"]);
+      openModal("Crear solicitud de abastecimiento", renderSupplyForm(id), "Referencia opcional a OC · datos capturados manualmente");
+      break;
+    case "add-request-line": {
+      const container = document.getElementById("request-lines");
+      const nvId = document.getElementById("request-nv")?.value;
+      if (container && nvId) container.insertAdjacentHTML("beforeend", requestLineRow(nvId, container.children.length));
+      break;
+    }
+    case "add-supply-line": {
+      const container = document.getElementById("supply-lines");
+      if (container) container.insertAdjacentHTML("beforeend", supplyLineRow(container.children.length));
+      break;
+    }
+    case "remove-request-line":
+      button.closest(".request-line")?.remove();
+      break;
+    case "view-request":
+      showDetailModal("Detalle de solicitud", renderRequestDetail, id);
+      break;
+    case "view-sales-note":
+      showDetailModal("Nota de Venta de demostración", renderSalesNoteDetail, id);
+      break;
+    case "reset-nav-order":
+      resetNavOrder();
+      renderApp();
+      break;
+    case "view-commitment":
+      openModal("Notas de Venta asociadas", renderCommitmentDetail(id), "Comprometido y OC en tránsito por producto");
+      break;
+    case "view-oc":
+      openModal("Orden de Compra " + id, renderOcDetail(id), "Líneas con saldo por recibir");
+      break;
+    case "view-supplier":
+      openModal(id, renderSupplierDetail(id), "Notas de Venta asociadas a sus OC en tránsito");
+      break;
+    case "note-follow-up":
+      requireRole(["Comercial", "Gerencia"]);
+      openModal(`Seguimiento ${id}`, renderFollowUpForm(id), "Comentario y fecha próxima de entrega");
+      break;
+    case "view-aging":
+      openModal(agingTitle(id), renderAgingDetail(id), "Compudata vía XAMPP · antigüedad según fecha de emisión");
+      break;
+    case "export-aging": {
+      const seller = button.closest(".panel")?.querySelector("[data-filter-seller-exact]")?.value || "";
+      const { csv, filename, count } = agingCsv(id, seller);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      button.textContent = `Exportadas ${count} NV`;
+      break;
+    }
+    case "view-quotation":
+      showDetailModal("Cotización antecedente · demo", renderQuotationDetail, id);
+      break;
+    case "view-purchase-order":
+      showDetailModal("Orden de Compra de demostración", renderPurchaseOrderDetail, id);
+      break;
+    case "validate-request":
+      requireRole(["Logística", "Gerencia"]);
+      openModal("Validar materiales", renderValidationForm(id), "Disponibilidad por línea");
+      break;
+    case "print-request":
+      openModal("Impresión de solicitud", renderRequestPrint(id), "Vista previa para imprimir");
+      break;
+    case "print-modal":
+      window.print();
+      break;
+    case "confirm-maquila":
+      requireRole(["Logística", "Gerencia"]);
+      confirmMaquila(id, button.dataset.lineId, getState().activeRole);
+      renderApp();
+      showToast("Maquila confirmada.");
+      break;
+    case "new-plan":
+      requireRole(["Logística", "Gerencia"]);
+      openModal("Crear planificación", renderPlanForm(), "La planificación representa el recorrido");
+      break;
+    case "assign-plan":
+      requireRole(["Logística", "Gerencia"]);
+      openModal("Asignación de recursos", renderAssignmentForm(id), "Camión y conductor a nivel de planificación");
+      break;
+    case "go-plans":
+      navigate("plans");
+      break;
+    case "view-plan":
+      showDetailModal("Detalle de planificación", renderPlanDetail, id);
+      break;
+    case "new-stop":
+      requireRole(["Logística", "Gerencia"]);
+      openModal("Agregar punto al recorrido", renderStopForm(id), "El punto pertenece a una planificación");
+      break;
+    case "add-stop":
+      requireRole(["Logística", "Gerencia"]);
+      openModal("Agregar punto al recorrido", renderStopForm(id), "El punto pertenece a una planificación");
+      break;
+    case "record-pickup":
+      requireRole(["Conductor", "Gerencia"]);
+      openModal("Registrar retiro", renderPickupForm(id), "Estado y fotografía de respaldo");
+      break;
+    case "new-guide":
+      requireRole(["Facturación", "Logística", "Gerencia"]);
+      openModal("Simular incorporación de guía emitida", renderGuideForm(), "Solo demostración · sin consulta a Compudata");
+      break;
+    case "new-guide-for-request":
+      requireRole(["Facturación", "Logística", "Gerencia"]);
+      openModal("Simular incorporación de guía emitida", renderGuideForm(id), "Solo demostración · sin consulta a Compudata");
+      break;
+    case "view-guide":
+      showDetailModal("Detalle documental", renderGuideDetail, id);
+      break;
+    case "record-delivery":
+      requireRole(["Conductor", "Gerencia"]);
+      openModal("Registrar entrega", renderDeliveryForm(id), "Resultado por guía · registro de demostración");
+      updateDeliveryRequirements(document.querySelector('form[data-form="delivery"]'));
+      break;
+    case "reopen-guide":
+      requireRole(["Administrativo", "Gerencia"]);
+      openModal("Reabrir guía", renderReopenGuideForm(id), "Disconformidad documental");
+      break;
+    case "resolve-case":
+      requireRole(["Logística", "Gerencia"]);
+      openModal("Resolver caso de revisión", renderResolveCaseForm(id), "El caso puede continuar después del cierre");
+      break;
+    case "new-incident":
+      requireRole(["Conductor", "Logística", "Gerencia"]);
+      openModal("Registrar incidencia", renderIncidentForm(), "Datos ficticios · evidencia opcional");
+      break;
+    case "view-maintenance":
+      openModal("Ficha de mantenimiento", renderMaintenanceDetail(id), "Historial vinculado al registro del vehículo");
+      break;
+    case "new-maintenance":
+      requireRole(MAINTENANCE_EDIT_ROLES);
+      openModal("Registrar mantención o reparación", renderMaintenanceForm(id), "Registro de demostración · se guarda en memoria");
+      break;
+    default:
+      break;
+  }
+}
+
+document.addEventListener("click", (event) => {
+  const navToggle = event.target.closest("[data-nav-toggle]");
+  if (navToggle) {
+    toggleNavGroup(navToggle.dataset.navToggle);
+    const group = navToggle.closest(".nav-group");
+    const collapsed = group.classList.toggle("is-collapsed");
+    navToggle.setAttribute("aria-expanded", String(!collapsed));
+    return;
+  }
+  const routeButton = event.target.closest("[data-route]");
+  if (routeButton) {
+    document.body.classList.remove("nav-open");
+    navigate(routeButton.dataset.route);
+    return;
+  }
+  const actionButton = event.target.closest("[data-action]");
+  if (!actionButton) return;
+  try {
+    handleAction(actionButton, event);
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+document.addEventListener("submit", (event) => {
+  const form = event.target.closest('form[data-form="admin-login"]');
+  if (form) {
+    event.preventDefault();
+    submitAdminLogin(form);
+    return;
+  }
+  handleSubmit(event);
+});
+
+document.addEventListener("change", (event) => {
+  const target = event.target;
+  if (target.matches("[data-maint-period]")) {
+    setMaintenancePeriod(target.value);
+    renderApp();
+    return;
+  }
+  if (target.matches("[data-maintenance-kind]")) {
+    const isMaintenance = target.value === "Mantención";
+    target.closest("form").querySelectorAll("[data-next-field]").forEach((field) => {
+      field.hidden = !isMaintenance;
+      field.querySelector("input").disabled = !isMaintenance;
+    });
+    return;
+  }
+  if (target.id === "request-nv") {
+    requestProductsChanged(target.value);
+    return;
+  }
+  if (target.matches("[data-delivery-result]")) {
+    updateDeliveryRequirements(target.closest("form"));
+    return;
+  }
+  if (target.matches("[data-guide-request]")) {
+    syncGuideParty(target.closest("form"));
+    return;
+  }
+  if (target.matches("[data-guide-plan]")) {
+    updateGuideRequestOptions(target.closest("form"));
+    return;
+  }
+  if (target.matches('input[name="requestIds"]')) {
+    updatePlanSelectionReview(target.closest("form"));
+  }
+});
+
+document.addEventListener("input", (event) => {
+  const input = event.target;
+  if (input.matches("[data-search-table], [data-filter-party], [data-filter-date], [data-filter-seller], [data-filter-nv], [data-filter-product], [data-filter-from], [data-filter-to]")) {
+    const panel = input.closest(".panel");
+    if (panel) filterPanelRows(panel);
+  }
+});
+
+document.addEventListener("change", (event) => {
+  const select = event.target;
+  if (!select.matches("[data-filter-status], [data-filter-request], [data-filter-party], [data-filter-date], [data-filter-from], [data-filter-to], [data-filter-seller-exact]")) return;
+  const panel = select.closest(".panel");
+  if (panel) filterPanelRows(panel);
+});
+
+// Reordenar el menú lateral arrastrando grupos o ítems (dentro de su grupo).
+let navDrag = null;
+const clearDropMarks = () => document.querySelectorAll(".nav-drop-target").forEach((el) => el.classList.remove("nav-drop-target"));
+document.addEventListener("dragstart", (event) => {
+  const group = event.target.closest?.("[data-drag-group]");
+  const item = event.target.closest?.("[data-drag-item]");
+  if (item) navDrag = { type: "item", from: item.dataset.dragItem, group: item.dataset.itemGroup };
+  else if (group) navDrag = { type: "group", from: group.dataset.dragGroup };
+  else return;
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", navDrag.from);
+});
+document.addEventListener("dragover", (event) => {
+  if (!navDrag) return;
+  const target = navDrag.type === "item" ? event.target.closest("[data-drag-item]") : event.target.closest("[data-drop-group]");
+  if (!target) return;
+  if (navDrag.type === "item" && target.dataset.itemGroup !== navDrag.group) return;
+  event.preventDefault();
+  clearDropMarks();
+  target.classList.add("nav-drop-target");
+});
+document.addEventListener("drop", (event) => {
+  if (!navDrag) return;
+  const target = navDrag.type === "item" ? event.target.closest("[data-drag-item]") : event.target.closest("[data-drop-group]");
+  const drag = navDrag;
+  navDrag = null;
+  clearDropMarks();
+  if (!target) return;
+  event.preventDefault();
+  moveNavItem({ ...drag, to: drag.type === "item" ? target.dataset.dragItem : target.dataset.dropGroup });
+  renderApp();
+});
+document.addEventListener("dragend", () => {
+  navDrag = null;
+  clearDropMarks();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    closeModal();
+    document.body.classList.remove("nav-open");
+  }
+});
+
+const SORT_MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const sortCollator = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
+
+function sortDateKey(text) {
+  let match = text.match(/^(\d{1,2})\s+([a-záéíóú]{3})\.?\s+(\d{4})/i);
+  if (match && SORT_MONTHS.includes(match[2].toLowerCase())) return Number(`${match[3]}${String(SORT_MONTHS.indexOf(match[2].toLowerCase()) + 1).padStart(2, "0")}${match[1].padStart(2, "0")}`);
+  match = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) return Number(`${match[1]}${match[2]}${match[3]}`);
+  match = text.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  if (match) return Number(`${match[3]}${match[2].padStart(2, "0")}${match[1].padStart(2, "0")}`);
+  return null;
+}
+
+function sortTableByColumn(th) {
+  const table = th.closest("table");
+  const index = th.cellIndex;
+  const direction = th.dataset.sortDir === "asc" ? "desc" : "asc";
+  table.querySelectorAll("th[data-sort]").forEach((other) => {
+    delete other.dataset.sortDir;
+    other.removeAttribute("aria-sort");
+  });
+  th.dataset.sortDir = direction;
+  th.setAttribute("aria-sort", direction === "asc" ? "ascending" : "descending");
+  const tbody = table.tBodies[0];
+  const rows = [...tbody.rows].map((row) => {
+    const text = (row.cells[index]?.textContent || "").trim();
+    return { row, text, date: sortDateKey(text) };
+  });
+  rows.sort((a, b) => {
+    const result = a.date !== null && b.date !== null ? a.date - b.date : sortCollator.compare(a.text, b.text);
+    return direction === "asc" ? result : -result;
+  });
+  rows.forEach(({ row }) => tbody.appendChild(row));
+}
+
+document.addEventListener("click", (event) => {
+  const th = event.target.closest("th[data-sort]");
+  if (th) sortTableByColumn(th);
+});
+
+document.addEventListener("keydown", (event) => {
+  if ((event.key === "Enter" || event.key === " ") && event.target.matches?.("th[data-sort]")) {
+    event.preventDefault();
+    sortTableByColumn(event.target);
+  }
+});
+
+window.addEventListener("hashchange", renderApp);
+
+async function loadSalesNotes(url = "/api/notas-pendientes", options = {}, successMessage = "") {
+  setSalesSourceLoading();
+  renderApp();
+  try {
+    const response = await apiFetch(url, options);
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "No se pudieron cargar los pendientes.");
+    setSalesNotes(payload.notes, payload.meta);
+    if (successMessage) {
+      showToast(successMessage);
+      return;
+    }
+  } catch (error) {
+    setSalesSourceError(error.message === "Failed to fetch" ? "No hay conexión con el servicio de Intranet VGV. Inicia el servidor (npm start en /server)." : error.message);
+  }
+  renderApp();
+}
+
+function updateStockAlert(line) {
+  const qty = line.querySelector("[data-avail-qty]");
+  const alert = line.querySelector("[data-stock-alert]");
+  if (!qty || !alert || qty.dataset.stock === undefined) return;
+  const own = Number(qty.dataset.stock);
+  const value = Number(qty.value);
+  const over = value > own;
+  alert.hidden = !over;
+  alert.textContent = over ? `Atención: declaras ${value} disponibles pero el inventario de la bodega indica ${own}.` : "";
+}
+
+document.addEventListener("change", (event) => {
+  const select = event.target.closest?.("[data-avail-status]");
+  if (!select) return;
+  const qty = select.closest(".validation-line").querySelector("[data-avail-qty]");
+  qty.readOnly = select.value !== "partial";
+  if (select.value === "all") qty.value = qty.dataset.requested;
+  if (select.value === "none") qty.value = 0;
+  if (select.value === "partial") { qty.value = ""; qty.focus(); }
+  updateStockAlert(select.closest(".validation-line"));
+});
+
+document.addEventListener("input", (event) => {
+  if (event.target.matches?.("[data-avail-qty]")) updateStockAlert(event.target.closest(".validation-line"));
+});
+
+document.addEventListener("change", (event) => {
+  if (event.target.id !== "sales-notes-file" || !event.target.files?.length) return;
+  const body = new FormData();
+  body.append("file", event.target.files[0]);
+  event.target.value = "";
+  loadSalesNotes("/api/notas-pendientes/archivo", { method: "POST", body }, "Archivo de pendientes cargado.");
+});
+
+async function loadOc(refresh = false) {
+  try {
+    const response = await apiFetch(refresh ? "/api/oc/refrescar" : "/api/oc", refresh ? { method: "POST" } : {});
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "No se pudo leer el archivo de OC.");
+    setOc(payload.lines, payload.meta);
+  } catch (error) {
+    setOcError(error.message);
+  }
+  renderApp();
+}
+
+let stockLoading = false;
+async function loadStock(refresh = false, background = false) {
+  if (stockLoading || !adminSession) return;
+  stockLoading = true;
+  try {
+    const response = await apiFetch(refresh ? "/api/stock/refrescar" : "/api/stock", refresh ? { method: "POST" } : {});
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "No se pudo leer el inventario.");
+    setStock(payload.items, payload.meta);
+  } catch (error) {
+    setStockError(error.message);
+  } finally {
+    stockLoading = false;
+  }
+  if (background && (currentRoute() !== "inventory" || document.getElementById("modal-root")?.hasChildNodes() || document.activeElement?.closest('[data-form="inventory-filter"]'))) return;
+  renderApp();
+}
+
+window.setInterval(() => {
+  if (adminSession && !loggingOut && !restoring) loadStock(false, true);
+}, 60 * 1000);
+
+// Persistencia: el servidor guarda el estado operativo en MySQL.
+let saveTimer = null;
+let restoring = true;
+function scheduleSave() {
+  if (restoring || !adminSession || loggingOut) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    apiFetch("/api/estado", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(exportSnapshot()) })
+      .then(async (response) => {
+        if (response.ok) return;
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || "No se pudo guardar el estado en la base de datos.");
+      })
+      .catch((error) => showToast(error.message === "Failed to fetch"
+        ? "No hay conexión con el servidor; el estado no se guardó."
+        : error.message));
+  }, 300);
+}
+["click", "submit", "change"].forEach((type) => document.addEventListener(type, scheduleSave));
+
+async function restoreAdminApp(admin, expiresInSeconds) {
+  const sessionLifetime = Number(expiresInSeconds);
+  if (!admin || typeof admin.username !== "string" || !Number.isInteger(sessionLifetime) || sessionLifetime <= 0) {
+    throw new Error("El servidor no devolvió una cuenta administradora válida.");
+  }
+  adminSession = admin;
+  window.clearTimeout(sessionTimer);
+  sessionTimer = window.setTimeout(
+    () => expireAdminSession("Tu sesión expiró. Inicia sesión nuevamente."),
+    sessionLifetime * 1000
+  );
+  setActiveUserName(admin.username);
+  restoring = true;
+  try {
+    const response = await apiFetch("/api/estado");
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "No se pudo restaurar el estado guardado.");
+    importSnapshot(payload);
+  } catch (error) {
+    if (!adminSession) return;
+    toastMessage = error.message === "Failed to fetch"
+      ? "No hay conexión con el servidor; no se pudo restaurar el estado guardado."
+      : error.message;
+  }
+  if (!adminSession) return;
+  restoring = false;
+  renderApp();
+  loadSalesNotes();
+  loadStock();
+  loadOc();
+}
+
+async function initializeAdminApp() {
+  renderAuthLoading();
+  try {
+    const response = await fetch("/api/auth/session", { cache: "no-store" });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "No se pudo comprobar la sesión.");
+    if (!payload.authenticated) {
+      adminSession = null;
+      renderLogin();
+      return;
+    }
+    await restoreAdminApp(payload.admin, payload.expiresInSeconds);
+  } catch (error) {
+    adminSession = null;
+    authMessage = error.message === "Failed to fetch"
+      ? "No se pudo conectar con el servidor."
+      : error.message;
+    renderLogin(authMessage);
+  }
+}
+
+initializeAdminApp();
