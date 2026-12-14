@@ -59,4 +59,4 @@ jobs:
           protocol: ftps
           port: 21
           local-dir: ./dist/
-          server-dir: ${{ secrets.FTP_SERVER_DIR || 'intranet_app/' }}
+          server-dir: ${{ secrets.FTP_SERVER_DIR || 'public_html/vgv.cl/intranet/' }}
