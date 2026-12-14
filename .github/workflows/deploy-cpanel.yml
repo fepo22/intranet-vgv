@@ -40,10 +40,20 @@ jobs:
           # Passenger reinicia la app cuando cambia tmp/restart.txt
           echo "$GITHUB_SHA" > dist/server/tmp/restart.txt
 
+      - name: Normalizar host FTP
+        id: ftp
+        env:
+          RAW_HOST: ${{ secrets.FTP_HOST }}
+        run: |
+          host=$(printf '%s' "$RAW_HOST" | tr -d '[:space:]')
+          host="${host#*://}"; host="${host%%/*}"; host="${host%%:*}"
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+          echo "Host FTP normalizado: ${host:0:4}… (${#host} caracteres)"
+
       - name: Subir por FTPS
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
-          server: ${{ secrets.FTP_HOST }}
+          server: ${{ steps.ftp.outputs.host }}
           username: ${{ secrets.FTP_USER }}
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
