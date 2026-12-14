@@ -46,15 +46,17 @@ jobs:
           case "$URL" in http*://*) ;; *) URL="https://${URL}";; esac
           case "$URL" in https://*) ;; *) echo "CPANEL_URL debe usar https"; exit 1;; esac
           call() {
-            curl -sS -G -L --max-time 120 -w '\nHTTP %{http_code} -> %{url_effective}\n' \
+            curl -sS -G --max-time 120 -o /tmp/resp.txt -w 'HTTP %{http_code} redirect=%{redirect_url}\n' \
               -H "Authorization: cpanel ${USER_}:${TOKEN}" \
               --data-urlencode "repository_root=${ROOT}" \
               "${@:2}" --url "${URL}/execute/$1"
           }
           check() {
-            echo "$1" | head -c 600; echo
-            echo "$1" | grep -Eq '"status": ?1' || { echo "cPanel respondió con error"; exit 1; }
+            meta=$(call "$@")
+            echo "$meta"
+            if head -c 1 /tmp/resp.txt | grep -q '{'; then head -c 800 /tmp/resp.txt; echo; else echo "(respuesta no JSON: revisa URL/token/usuario)"; fi
+            grep -Eq '"status": ?1' /tmp/resp.txt || { echo "cPanel respondió con error"; exit 1; }
           }
-          check "$(call VersionControl/update --data-urlencode 'branch=main')"
-          check "$(call VersionControlDeployment/create)"
+          check VersionControl/update --data-urlencode 'branch=main'
+          check VersionControlDeployment/create
           echo "Despliegue encolado en cPanel."
