@@ -27,7 +27,7 @@ jobs:
   deploy:
     needs: test
     runs-on: ubuntu-latest
-    environment: production
+    environment: keyIntra
     steps:
       - name: Actualizar repositorio en cPanel y desplegar
         env:

@@ -23,7 +23,7 @@ git commit -m "Intranet VGV"
 gh repo create intranet-vgv --private --source . --push
 ```
 
-Secrets (Settings → Secrets and variables → Actions, environment `production`):
+Secrets (Settings → Secrets and variables → Actions, environment `keyIntra`):
 
 | Secret | Valor |
 | --- | --- |
