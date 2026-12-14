@@ -37,13 +37,23 @@ jobs:
           CPANEL_REPO_ROOT: ${{ secrets.CPANEL_REPO_ROOT }}
         run: |
           set -euo pipefail
+          # Elimina espacios y saltos de línea que suelen colarse al pegar secrets
+          clean() { printf '%s' "$1" | tr -d '[:space:]'; }
+          URL=$(clean "$CPANEL_URL"); URL="${URL%/}"
+          USER_=$(clean "$CPANEL_USER")
+          TOKEN=$(clean "$CPANEL_API_TOKEN")
+          ROOT=$(clean "$CPANEL_REPO_ROOT")
+          case "$URL" in https://*) ;; *) echo "CPANEL_URL debe empezar con https://"; exit 1;; esac
           call() {
-            curl -fsS -G -H "Authorization: cpanel $CPANEL_USER:$CPANEL_API_TOKEN" \
-              --data-urlencode "repository_root=$CPANEL_REPO_ROOT" \
-              "$CPANEL_URL/execute/$1" "${@:2}"
+            curl -sS -G --max-time 120 -w '\nHTTP %{http_code}\n' \
+              -H "Authorization: cpanel ${USER_}:${TOKEN}" \
+              --data-urlencode "repository_root=${ROOT}" \
+              "${@:2}" --url "${URL}/execute/$1"
           }
-          update=$(call VersionControl/update --data-urlencode "branch=main")
-          echo "$update" | jq -e '.status == 1' > /dev/null || { echo "$update" | jq '.errors'; exit 1; }
-          deploy=$(call VersionControlDeployment/create)
-          echo "$deploy" | jq -e '.status == 1' > /dev/null || { echo "$deploy" | jq '.errors'; exit 1; }
+          check() {
+            echo "$1" | head -c 600; echo
+            echo "$1" | grep -Eq '"status": ?1' || { echo "cPanel respondió con error"; exit 1; }
+          }
+          check "$(call VersionControl/update --data-urlencode 'branch=main')"
+          check "$(call VersionControlDeployment/create)"
           echo "Despliegue encolado en cPanel."
