@@ -43,7 +43,8 @@ jobs:
           USER_=$(clean "$CPANEL_USER")
           TOKEN=$(clean "$CPANEL_API_TOKEN")
           ROOT=$(clean "$CPANEL_REPO_ROOT")
-          case "$URL" in https://*) ;; *) echo "CPANEL_URL debe empezar con https://"; exit 1;; esac
+          case "$URL" in http*://*) ;; *) URL="https://${URL}";; esac
+          case "$URL" in https://*) ;; *) echo "CPANEL_URL debe usar https"; exit 1;; esac
           call() {
             curl -sS -G --max-time 120 -w '\nHTTP %{http_code}\n' \
               -H "Authorization: cpanel ${USER_}:${TOKEN}" \
