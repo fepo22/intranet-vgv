@@ -17,10 +17,10 @@ En Settings → Environments → **keyIntra** → Environment secrets:
 
 | Secret | Valor |
 | --- | --- |
-| `FTP_SERVER` | `ftp.vgv.cl` |
-| `FTP_USERNAME` | Usuario FTP completo (p. ej. `usuario@vgv.cl`) |
+| `FTP_HOST` | `ftp.vgv.cl` |
+| `FTP_USER` | Usuario FTP completo (p. ej. `usuario@vgv.cl`) |
 | `FTP_PASSWORD` | Contraseña de esa cuenta FTP |
-| `FTP_SERVER_DIR` | Carpeta destino **relativa al inicio de la cuenta FTP**, con `/` final. Ej.: `intranet_app/` si la cuenta entra en `/home/vgv32`, o `/` si su inicio ya es `intranet_app` |
+| `FTP_SERVER_DIR` | (Opcional, por defecto `intranet_app/`) Carpeta destino **relativa al inicio de la cuenta FTP**, con `/` final. Ej.: `/` si el inicio de la cuenta ya es `intranet_app` |
 
 ## Notas
 
