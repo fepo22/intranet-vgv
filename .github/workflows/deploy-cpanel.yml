@@ -1,4 +1,4 @@
-name: Deploy a cPanel
+name: Deploy a cPanel (FTP)
 
 on:
   push:
@@ -29,34 +29,24 @@ jobs:
     runs-on: ubuntu-latest
     environment: keyIntra
     steps:
-      - name: Actualizar repositorio en cPanel y desplegar
-        env:
-          CPANEL_URL: ${{ secrets.CPANEL_URL }}
-          CPANEL_USER: ${{ secrets.CPANEL_USER }}
-          CPANEL_API_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
-          CPANEL_REPO_ROOT: ${{ secrets.CPANEL_REPO_ROOT }}
+      - uses: actions/checkout@v4
+
+      - name: Preparar paquete de despliegue
         run: |
-          set -euo pipefail
-          # Elimina espacios y saltos de línea que suelen colarse al pegar secrets
-          clean() { printf '%s' "$1" | tr -d '[:space:]'; }
-          URL=$(clean "$CPANEL_URL"); URL="${URL%/}"
-          USER_=$(clean "$CPANEL_USER")
-          TOKEN=$(clean "$CPANEL_API_TOKEN")
-          ROOT=$(clean "$CPANEL_REPO_ROOT")
-          case "$URL" in http*://*) ;; *) URL="https://${URL}";; esac
-          case "$URL" in https://*) ;; *) echo "CPANEL_URL debe usar https"; exit 1;; esac
-          call() {
-            curl -sS -G --max-time 120 -o /tmp/resp.txt -w 'HTTP %{http_code} redirect=%{redirect_url}\n' \
-              -H "Authorization: cpanel ${USER_}:${TOKEN}" \
-              --data-urlencode "repository_root=${ROOT}" \
-              "${@:2}" --url "${URL}/execute/$1"
-          }
-          check() {
-            meta=$(call "$@")
-            echo "$meta"
-            if head -c 1 /tmp/resp.txt | grep -q '{'; then head -c 800 /tmp/resp.txt; echo; else echo "(respuesta no JSON: revisa URL/token/usuario)"; fi
-            grep -Eq '"status": ?1' /tmp/resp.txt || { echo "cPanel respondió con error"; exit 1; }
-          }
-          check VersionControl/update --data-urlencode 'branch=main'
-          check VersionControlDeployment/create
-          echo "Despliegue encolado en cPanel."
+          mkdir -p dist/server/tmp dist/src
+          cp index.html .htaccess dist/
+          cp -r src/. dist/src/
+          cp server/*.js server/package.json server/package-lock.json dist/server/
+          # Passenger reinicia la app cuando cambia tmp/restart.txt
+          echo "$GITHUB_SHA" > dist/server/tmp/restart.txt
+
+      - name: Subir por FTPS
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          local-dir: ./dist/
+          server-dir: ${{ secrets.FTP_SERVER_DIR }}

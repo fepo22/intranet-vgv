@@ -1,39 +1,29 @@
-# Deploy GitHub → subdominio cPanel (sin SSH)
+# Deploy GitHub → subdominio cPanel por FTPS
 
-Flujo: push a `main` → GitHub Actions corre las pruebas → llama a la API de cPanel (token HTTPS) → cPanel hace `git pull` del repo y ejecuta [`.cpanel.yml`](../.cpanel.yml), que copia los archivos a `~/intranet_app`, instala dependencias y reinicia la app Node. La base es la MySQL del hosting; las credenciales viven solo en cPanel.
+Flujo: push a `main` → GitHub Actions corre las pruebas → arma un paquete (`index.html`, `.htaccess`, `src/`, `server/*.js`, `package*.json`) → lo sube por FTPS a cPanel y actualiza `server/tmp/restart.txt`, lo que hace que Passenger reinicie la app Node. Solo se envían los archivos que cambiaron. La base de datos es la MySQL del hosting; sus credenciales viven únicamente en las variables de la app Node.js en cPanel.
 
 ## 1. cPanel (una sola vez)
 
-1. **Subdominio**: Domains → crear `intranet.tudominio.cl` y activar **AutoSSL**.
-2. **MySQL**: MySQL® Databases → crear base y usuario con *All Privileges* (nombres con prefijo de cuenta).
-3. **Node.js App** (Setup Node.js App): application root `intranet_app/server`, URL = el subdominio, startup file `server.js`. Variables: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `NODE_ENV=production`. Si la versión de Node no es la 20, ajusta la ruta `nodevenv/.../20` en `.cpanel.yml`.
-   Tras el primer deploy, pulsa *Run NPM Install* / Restart.
-4. **Git Version Control**: Create → *Clone a Repository*.
-   - Repo privado: cPanel muestra una llave pública (deploy key). Agrégala en GitHub → Repo → Settings → Deploy keys (solo lectura) y usa la URL `git@github.com:USUARIO/REPO.git`. Repo público: URL https.
-   - Repository path: `/home/USUARIO/repositories/intranet`.
-5. **API Token**: Security → Manage API Tokens → Create. Cópialo una vez.
+1. **Subdominio** con **AutoSSL**.
+2. **MySQL**: base y usuario con *All Privileges*.
+3. **Node.js App**: application root `intranet_app/server`, URL = el subdominio, startup file `server.js`. Variables: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `NODE_ENV=production`.
+4. **FTP Accounts**: usa una cuenta FTP (idealmente dedicada al deploy y con directorio `intranet_app`). Datos en *Configuración manual*: servidor `ftp.<dominio>`, puerto **21** (FTPS explícito).
+5. Tras el primer deploy, en la app Node.js pulsa **Run NPM Install** y **Restart**. Repite *Run NPM Install* solo cuando cambie `server/package.json`.
 6. Crea el administrador inicial según [DESPLIEGUE_CPANEL.md](./DESPLIEGUE_CPANEL.md).
 
-## 2. GitHub
+## 2. Secrets de GitHub
 
-```powershell
-git init -b main
-git add .
-git commit -m "Intranet VGV"
-gh repo create intranet-vgv --private --source . --push
-```
-
-Secrets (Settings → Secrets and variables → Actions, environment `keyIntra`):
+En Settings → Environments → **keyIntra** → Environment secrets:
 
 | Secret | Valor |
 | --- | --- |
-| `CPANEL_URL` | `https://tudominio.cl:2083` (o el host cPanel de tu proveedor) |
-| `CPANEL_USER` | Usuario cPanel |
-| `CPANEL_API_TOKEN` | Token del paso 1.5 |
-| `CPANEL_REPO_ROOT` | `/home/USUARIO/repositories/intranet` |
+| `FTP_SERVER` | `ftp.vgv.cl` |
+| `FTP_USERNAME` | Usuario FTP completo (p. ej. `usuario@vgv.cl`) |
+| `FTP_PASSWORD` | Contraseña de esa cuenta FTP |
+| `FTP_SERVER_DIR` | Carpeta destino **relativa al inicio de la cuenta FTP**, con `/` final. Ej.: `intranet_app/` si la cuenta entra en `/home/vgv32`, o `/` si su inicio ya es `intranet_app` |
 
 ## Notas
 
-- `.cpanel.yml` exige árbol de trabajo limpio en el repo de cPanel; no edites archivos allí.
-- Algunos hosts bloquean el puerto 2083 desde IPs externas; si el workflow falla por conexión, usa manualmente *Update from Remote* + *Deploy HEAD Commit* en cPanel (el resto del flujo no cambia).
-- Revisa el resultado en Git Version Control → Manage → *Pull or Deploy* y en el log de la app Node.
+- El nombre de la carpeta debe coincidir con el *application root* de la app Node.js (`intranet_app/server`).
+- Si la conexión falla, prueba con un cliente FTP (FileZilla, FTPS explícito, puerto 21) y confirma el inicio de la cuenta para fijar `FTP_SERVER_DIR`.
+- El primer deploy sube todo; los siguientes solo diferencias (estado en `.ftp-deploy-sync-state.json` en el servidor).
