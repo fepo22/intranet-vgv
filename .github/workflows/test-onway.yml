@@ -1,0 +1,85 @@
+name: Test Onway connection
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test-onway:
+    runs-on: ubuntu-latest
+    environment: keyIntra
+    steps:
+      - name: Verify Auth0 and create Onway session
+        env:
+          ONWAY_CLIENT_ID: ${{ secrets.ONWAY_CLIENTE_ID }}
+          ONWAY_CLIENT_SECRET: ${{ secrets.ONWAY_CLIENTE_SECRET }}
+          ONWAY_USERNAME: ${{ secrets.ONWAY_USERNAME }}
+          ONWAY_PASSWORD: ${{ secrets.ONWAY_PASSWORD }}
+        run: |
+          node <<'NODE'
+          async function requestJson(url, options) {
+            const response = await fetch(url, options);
+            const text = await response.text();
+            let body = null;
+            try { body = text ? JSON.parse(text) : null; } catch {}
+            return { status: response.status, body };
+          }
+
+          const required = ["ONWAY_CLIENT_ID", "ONWAY_CLIENT_SECRET", "ONWAY_USERNAME", "ONWAY_PASSWORD"];
+          const missing = required.filter((name) => !process.env[name]);
+          if (missing.length) {
+            console.error(`Missing GitHub Environment secrets: ${missing.join(", ")}`);
+            process.exit(2);
+          }
+
+          const tokenResult = await requestJson("https://location-world.auth0.com/oauth/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              client_id: process.env.ONWAY_CLIENT_ID,
+              client_secret: process.env.ONWAY_CLIENT_SECRET,
+              audience: "https://customer-api.location-world.com",
+              grant_type: "client_credentials"
+            })
+          });
+
+          if (tokenResult.status !== 200 || !tokenResult.body?.access_token) {
+            console.error(`Auth0 token failed: HTTP ${tokenResult.status}`);
+            process.exit(3);
+          }
+          console.log("Auth0 token: OK");
+
+          const sessionResult = await requestJson("https://customer-api.location-world.com/v1/fleet/entelfleet/sessions", {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${tokenResult.body.access_token}`,
+              "api-version": "1.0",
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              username: process.env.ONWAY_USERNAME,
+              password: process.env.ONWAY_PASSWORD
+            })
+          });
+
+          if (sessionResult.status !== 200 || !sessionResult.body?.clientId || !sessionResult.body?.userId) {
+            console.error(`Onway session failed: HTTP ${sessionResult.status}`);
+            process.exit(4);
+          }
+          console.log("Onway session: OK");
+
+          const devicesResult = await requestJson(
+            `https://customer-api.location-world.com/v1/fleet/entelfleet/users/${encodeURIComponent(sessionResult.body.userId)}/devices?page=0&pageSize=5`,
+            {
+              headers: {
+                "Authorization": `Bearer ${tokenResult.body.access_token}`,
+                "api-version": "1.0"
+              }
+            }
+          );
+
+          if (devicesResult.status !== 200) {
+            console.error(`Device query failed: HTTP ${devicesResult.status}`);
+            process.exit(5);
+          }
+          console.log("Onway device query: OK");
+          NODE
