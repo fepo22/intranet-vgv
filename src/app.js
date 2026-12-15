@@ -17,6 +17,8 @@ import { MAINTENANCE_EDIT_ROLES, renderMaintenance, renderMaintenanceDetail, ren
 import { renderInventory } from "./views/inventory.js";
 
 let inventoryFilters = { query: "", warehouse: "", page: 1 };
+const isPreview = new URLSearchParams(window.location.search).get("preview") === "1"
+  || window.location.hostname.endsWith("github.io");
 
 const routeViews = {
   dashboard: renderDashboard,
@@ -109,6 +111,9 @@ function expireAdminSession(message) {
 }
 
 async function apiFetch(url, options = {}) {
+  if (isPreview) {
+    throw new Error("Modo vista previa: esta acción no se comunica con el servidor.");
+  }
   const response = await fetch(url, { ...options, cache: "no-store" });
   if (response.status === 401 && adminSession) {
     expireAdminSession("Tu sesión expiró. Inicia sesión nuevamente.");
@@ -992,14 +997,14 @@ async function loadStock(refresh = false, background = false) {
 }
 
 window.setInterval(() => {
-  if (adminSession && !loggingOut && !restoring) loadStock(false, true);
+  if (!isPreview && adminSession && !loggingOut && !restoring) loadStock(false, true);
 }, 60 * 1000);
 
 // Persistencia: el servidor guarda el estado operativo en MySQL.
 let saveTimer = null;
 let restoring = true;
 function scheduleSave() {
-  if (restoring || !adminSession || loggingOut) return;
+  if (isPreview || restoring || !adminSession || loggingOut) return;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     apiFetch("/api/estado", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(exportSnapshot()) })
@@ -1048,6 +1053,14 @@ async function restoreAdminApp(admin, expiresInSeconds) {
 }
 
 async function initializeAdminApp() {
+  if (isPreview) {
+    adminSession = { username: "Vista previa", preview: true };
+    setActiveUserName(adminSession.username);
+    restoring = false;
+    toastMessage = "Modo vista previa: los cambios son temporales y no se guardan.";
+    renderApp();
+    return;
+  }
   renderAuthLoading();
   try {
     const response = await fetch("/api/auth/session", { cache: "no-store" });
