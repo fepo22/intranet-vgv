@@ -385,7 +385,7 @@ Las decisiones confirmadas en el registro de la sección 2 no se repiten como pe
 | Dashboard | Semántica de cada vista, filtros, actualización, permisos y si se requieren indicadores derivados | Listados/estados sin KPI; fichas de indicador aprobadas antes de calcular KPI |
 | Reglas heredadas | Vigencia del checklist y regla de lunes observados en el snapshot | Confirmar; reemplazar por flujo vigente; excluir si el proceso actual así lo determina |
 | Integración futura | Contrato y alcance técnico de lectura de NV y recuperación/asociación automática de guías con Compudata | Definir en etapa final con insumos y autorización de VGV; no solicitar ahora credenciales ni detalles técnicos |
-| GPS futuro | Relación entre Entel, Location World y VGV; proveedor/servicio contratado, acceso autorizado; tratamiento de señal y detección de movimiento; eventual estudio de tiempos de espera/permanencia | Confirmar en etapa futura con VGV. Location World no se presume proveedor directo ni reemplazo de Entel. La documentación técnica compartida se conserva solo como antecedente; no conectar ni medir tiempos ahora |
+| GPS futuro | Relación entre Entel, Location World y VGV; proveedor/servicio contratado, acceso autorizado; tratamiento de señal y detección de movimiento; eventual estudio de tiempos de espera/permanencia | Confirmado: Entel Onway entrega acceso mediante la Customer API de Location World. Existe integración de solo lectura en el servidor (`/api/gps/*`, credenciales por variables `ONWAY_*`); no medir tiempos de espera/permanencia ahora |
 
 ## 8. Contradicciones, brechas y puntos por reconciliar
 

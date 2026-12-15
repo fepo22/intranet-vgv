@@ -46,8 +46,15 @@ No es necesario subir `server/node_modules`. Mantén la aplicación fuera de `pu
    | `DB_PASSWORD` | Contraseña de ese usuario |
    | `NODE_ENV` | `production` para habilitar la cookie de sesión `Secure` |
    | `PORT` | Déjala a cargo de cPanel si el panel la proporciona |
+   | `ONWAY_CLIENT_ID` | Client ID de la Customer API de Entel Onway (Location World) |
+   | `ONWAY_CLIENT_SECRET` | Client Secret de esa API |
+   | `ONWAY_USERNAME` | Usuario de la plataforma Onway habilitado para la API |
+   | `ONWAY_PASSWORD` | Contraseña de ese usuario |
+   | `ONWAY_SUBDOMAIN` / `ONWAY_DOMAIN` | Opcionales; por defecto `entelfleet` y `fleet` |
 
    Define las variables en el panel, no en archivos versionados ni en el navegador. No publiques capturas donde se vean contraseñas. Activa HTTPS/AutoSSL antes de usar `NODE_ENV=production`, ya que la cookie segura no se envía por HTTP.
+
+   Si faltan las variables `ONWAY_*`, la intranet funciona igual y las rutas `/api/gps/*` responden `503` indicando qué variable falta (sin mostrar valores). Esas rutas requieren sesión de administrador, consultan Onway solo desde el servidor (el navegador nunca recibe el token), respetan el límite de 2 consultas por segundo y aceptan rangos de máximo 1 día (`?fecha=AAAA-MM-DD` en hora de Chile o `from`/`to` en UTC). Endpoints principales: `estado`, `vehiculos`, `vehiculos/buscar`, `dispositivos`, `dispositivos/:id/ultima-ubicacion`, `odometro`, `historial`, `alertas`, `viajes`, `dispositivos/indicadores` y `unidades`.
 
 5. Ejecuta la instalación de dependencias desde el panel o en Terminal dentro de `intranet/server`:
 

@@ -15,6 +15,7 @@ const {
   deleteAdminSession
 } = require("./database");
 const { verifyPassword } = require("./passwords");
+const { createGpsRouter } = require("./gps-routes");
 const {
   SESSION_TTL_SECONDS,
   createSessionToken,
@@ -319,6 +320,8 @@ async function sendOc(res, force) {
 
 app.get("/api/oc", (req, res) => sendOc(res, false));
 app.post("/api/oc/refrescar", (req, res) => sendOc(res, true));
+
+app.use("/api/gps", createGpsRouter());
 
 app.get("/api/estado", async (req, res) => {
   try {
