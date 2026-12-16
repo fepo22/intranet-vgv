@@ -47,6 +47,12 @@ jobs:
           mkdir -p dist/api
           cp -a api/. dist/api/
 
+      - name: Verificar paquete
+        run: |
+          test -f dist/api/vendor/autoload.php
+          test -f dist/api/public/index.php
+          echo "Paquete preparado: vendor/autoload.php presente"
+
       - name: Normalizar host FTP
         id: ftp
         env:
@@ -57,7 +63,7 @@ jobs:
           echo "host=$host" >> "$GITHUB_OUTPUT"
           echo "Host FTP normalizado: ${host:0:4}… (${#host} caracteres)"
 
-      - name: Subir por FTPS
+      - name: Subir por FTPS explícito con diagnóstico
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ steps.ftp.outputs.host }}
@@ -65,5 +71,7 @@ jobs:
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
           port: 21
+          timeout: 120000
+          security: strict
           local-dir: ./dist/
-          server-dir: ${{ secrets.FTP_SERVER_DIR || 'public_html/vgv.cl/intranet/api/' }}
+          server-dir: ${{ secrets.FTP_SERVER_DIR || './' }}
