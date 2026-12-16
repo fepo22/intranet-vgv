@@ -212,7 +212,7 @@ function salesSourceNotice(source) {
   const { meta } = source;
   const when = new Intl.DateTimeFormat("es-CL", { dateStyle: "short", timeStyle: "short" }).format(new Date(meta.fileModified || meta.readAt));
   const origin = meta.origin === "mysql"
-    ? `Compudata vía XAMPP: carga #${meta.importId} (${meta.source}) · exportado ${when}${meta.issuedFrom ? ` · NV emitidas desde ${meta.issuedFrom}` : ""}`
+    ? `Compudata (MySQL VGV): carga #${meta.importId} (${meta.source}) · exportado ${when}${meta.issuedFrom ? ` · NV emitidas desde ${meta.issuedFrom}` : ""}`
     : meta.origin === "ruta" ? `Ruta: ${meta.source} · archivo modificado ${when}` : `Archivo cargado manualmente: ${meta.source}`;
   const text = `${origin}. ${meta.noteCount} notas, ${meta.lineCount} líneas${meta.alertCount ? `, ${meta.alertCount} inconsistencias a revisar` : ""}.`;
   return notice("Origen de datos", text, meta.alertCount ? "warning" : "success");
@@ -282,7 +282,7 @@ export function renderRequests() {
     ${pageHeading("Área Comercial · Solicitudes", "Solicitudes comerciales", "Coordinación de entregas a clientes u obras con referencia comercial de origen.")}
     ${canView ? salesSourceNotice(state.salesSource) : notice("Acceso de área", "Esta vista corresponde a Comercial. Usa la bandeja unificada si el perfil es Logística.", "warning")}
     <section class="panel">
-      ${sectionHeader("Notas de Venta · artículos pendientes", "Origen de solicitudes comerciales. Las cantidades pendientes provienen del informe de artículos pendientes por nota de venta de Compudata, importado en XAMPP.", `${searchBar("Buscar NV, cliente, RUT u OC")}${canCreate ? `<div class="table-actions">${button("Actualizar", "refresh-sales-notes", "secondary")}${button("Cargar archivo", "upload-sales-notes", "secondary")}<input type="file" id="sales-notes-file" accept=".csv,.xls,.xlsx" hidden></div>` : ""}`)}
+      ${sectionHeader("Notas de Venta · artículos pendientes", "Origen de solicitudes comerciales. Las cantidades pendientes provienen del informe de artículos pendientes por nota de venta de Compudata, importado en MySQL VGV.", `${searchBar("Buscar NV, cliente, RUT u OC")}${canCreate ? `<div class="table-actions">${button("Actualizar", "refresh-sales-notes", "secondary")}${button("Cargar archivo", "upload-sales-notes", "secondary")}<input type="file" id="sales-notes-file" accept=".csv,.xls,.xlsx" hidden></div>` : ""}`)}
       ${filterToolbar("Fecha de emisión", noteRows.length)}
       ${dataTable(["Nota de Venta", "Cliente / RUT", "N° Ord. compra", "Vendedor", "Fecha", "Estado", "Detalle productos", "Seguimiento", "Acciones"], noteRows, state.salesSource.status === "loading" ? "Cargando pendientes…" : "No hay Notas de Venta cargadas.")}
     </section>

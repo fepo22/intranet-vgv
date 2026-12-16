@@ -33,6 +33,8 @@
 
 6. Define el Document Root del subdominio como `api/public`.
 7. Configura las variables `DB_*` y `STAGING_DB_*`. Nunca publiques contraseñas.
+8. Ejecuta `php api/database/migrate.php` y emite el token del extractor con
+   `php api/database/integration-token.php create "<nombre>"` (ver `docs/INTEGRACION_EXTRACTOR.md`).
 
 ## Variables principales
 
@@ -45,6 +47,8 @@ operativo. `APP_URL` debe ser el dominio HTTPS de la intranet.
 
 Mantiene las rutas `/api/auth/*`, `/api/estado`, `/api/notas-pendientes`,
 `/api/stock`, `/api/oc` y `/api/gps/*`. Las respuestas se mantienen en JSON.
+Agrega `/api/integraciones/extractor/*` (token Bearer de integración, sin cookies)
+y `/api/integraciones/importaciones` (historial, sesión de administrador).
 Las sesiones duran ocho horas, usan cookie `HttpOnly`, `SameSite=None/Secure`
 cuando se opera desde otro dominio y validan CSRF en operaciones mutantes.
 

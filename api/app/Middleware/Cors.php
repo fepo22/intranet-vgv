@@ -8,11 +8,15 @@ final class Cors
     public static function handle(): void
     {
         $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
-        $allowed = array_filter(array_map('trim', explode(',', (string)\envValue('CORS_ALLOWED_ORIGINS', ''))));
-        $allowedExact = $origin !== '' && in_array(rtrim($origin, '/'), $allowed, true);
-        $appUrl = rtrim((string)\envValue('APP_URL', ''), '/');
-        $allowedApp = $appUrl !== '' && $origin === $appUrl;
-        if ($allowedExact || $allowedApp) {
+        $allowed = array_filter(array_map(
+    static fn($value) => rtrim(trim($value), '/'),
+    explode(',', (string)\envValue('CORS_ALLOWED_ORIGINS', ''))
+));
+
+$allowedExact = $origin !== '' &&
+    in_array(rtrim($origin, '/'), $allowed, true);
+
+if ($allowedExact) {
             header('Access-Control-Allow-Origin: ' . $origin);
             header('Vary: Origin');
             header('Access-Control-Allow-Credentials: true');

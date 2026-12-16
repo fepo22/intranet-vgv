@@ -20,14 +20,14 @@ export function getInventoryPage(items, { query = "", warehouse = "", page = 1 }
 
 export function renderInventory(filters = {}) {
   const stock = getState().stock;
-  const heading = pageHeading("Inventario · Compudata", "Inventario por bodega", "Consulta del último informe importado en MySQL/XAMPP. No reserva ni descuenta existencias.",
-    button("Actualizar desde XAMPP", "refresh-stock", "primary"));
+  const heading = pageHeading("Inventario · Compudata", "Inventario por bodega", "Consulta del último informe importado en MySQL VGV. No reserva ni descuenta existencias.",
+    button("Actualizar", "refresh-stock", "primary"));
   if (stock.status !== "ok") {
     return heading + notice(stock.status === "loading" ? "Cargando inventario" : "Inventario no disponible",
-      stock.status === "loading" ? "Consultando la base de datos XAMPP…" : stock.error, "warning");
+      stock.status === "loading" ? "Consultando la base de datos…" : stock.error, "warning");
   }
   const meta = stock.meta;
-  const stale = meta.stale || Date.now() - new Date(meta.fileModified).getTime() >= 150 * 60 * 1000;
+  const stale = meta.stale || Date.now() - new Date(meta.fileModified).getTime() >= 60 * 60 * 1000;
   const warehouses = [...new Set(Object.values(stock.items).flatMap((item) => Object.keys(item.stock)))].sort();
   const result = getInventoryPage(stock.items, filters);
   const rows = result.rows.map((row) => `<tr>
@@ -35,10 +35,10 @@ export function renderInventory(filters = {}) {
     ${warehouses.map((name) => `<td>${Object.hasOwn(row.stock, name) ? number(row.stock[name]) : "—"}</td>`).join("")}
   </tr>`);
   return `${heading}
-    ${notice(stale ? "Exportación con más de 2 h 30 min de antigüedad" : "Inventario importado desde Compudata",
+    ${notice(stale ? "Exportación con más de 1 hora de antigüedad" : "Inventario importado desde Compudata",
       `Informe: ${meta.sourceFile}. Fecha del archivo: ${date(meta.fileModified)}. Importado: ${date(meta.importedAt)}. Consultado: ${date(meta.readAt)}.`,
       stale ? "warning" : "success")}
-    ${notice("Consulta de una copia, no stock en tiempo real", "El frontend revisa XAMPP cada minuto. Compudata exporta el inventario de lunes a viernes a las 8:00, 10:00, 12:00, 14:00, 16:00 y 18:00. Actualizar esta vista no genera un informe nuevo en Compudata. Se conservan las cantidades negativas del origen.")}
+    ${notice("Consulta de una copia, no stock en tiempo real", "El frontend revisa la base de datos cada minuto. El extractor de Compudata exporta y envía el inventario de lunes a viernes cada 15 minutos, entre 8:00 y 19:00. Actualizar esta vista no genera un informe nuevo en Compudata. Se conservan las cantidades negativas del origen.")}
     <section class="panel">
       ${sectionHeader("Existencias por producto y bodega", `${number(meta.itemCount)} productos · ${meta.warehouseCount} bodegas (${number(meta.rowCount)} registros). Mostrando ${number(result.total)} productos.`)}
       <form class="inventory-filters" data-form="inventory-filter">

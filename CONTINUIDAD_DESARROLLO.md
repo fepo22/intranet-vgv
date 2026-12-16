@@ -23,6 +23,15 @@
   `https://intranet.vgv.cl` y `CORS_ALLOWED_ORIGINS`.
 - El despliegue cPanel de GitHub Actions instala Composer y publica únicamente `api/`.
 
+## Integración extractor → API VGV — 16 de diciembre de 2026
+
+El extractor ya no escribe en MySQL: valida los XLS de Compudata y los envía por HTTPS a
+`POST /api/integraciones/extractor/{stock,notas-venta,ordenes-compra}` con un token de integración
+revocable (credencial de Windows `VGV.Extractor.API`). Si la API no responde, los reportes quedan en
+un outbox local y se reenvían. El historial se ve en **Historial y auditoría**. Operación, despliegue y
+contrato: `docs/INTEGRACION_EXTRACTOR.md`; diagnóstico: `AUDIT_INTEGRATION.md`. Las secciones
+siguientes sobre XAMPP describen la prueba anterior (modo `--sink local-mysql`).
+
 ## Alcance actual
 
 El proyecto es una SPA frontend de demostración. Mantener el trabajo incremental sobre la aplicación existente: no rehacer el diseño, la navegación ni los módulos ya implementados.

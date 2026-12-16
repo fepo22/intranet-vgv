@@ -1,4 +1,9 @@
+DirectoryIndex index.php
 RewriteEngine On
+
+# Apache/CGI/FastCGI no siempre entrega Authorization a PHP; se requiere para el token del extractor.
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
 RewriteCond %{HTTPS} !=on
 RewriteCond %{HTTP:X-Forwarded-Proto} !^https$

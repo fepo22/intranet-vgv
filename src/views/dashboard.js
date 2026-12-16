@@ -13,7 +13,7 @@ function sourceStatus(label, source, detail) {
   if (source.status !== "ok" || !source.meta) return `<div class="queue-item"><span class="queue-label"><strong>${label}</strong><small>${escapeHtml(source.error || "Sin datos")}</small></span>${badge("No disponible", "danger")}</div>`;
   const when = source.meta.fileModified ? new Date(source.meta.fileModified) : null;
   const hours = when ? (Date.now() - when.getTime()) / 3600000 : Infinity;
-  const fresh = hours <= 3 && !source.meta.stale;
+  const fresh = hours <= 1 && !source.meta.stale;
   return `<div class="queue-item"><span class="queue-label"><strong>${label}</strong><small>${source.meta.importId ? `Carga #${source.meta.importId} · ` : ""}exportado ${when ? escapeHtml(when.toLocaleString("es-CL")) : "—"}${detail ? ` · ${escapeHtml(detail)}` : ""}</small></span>${badge(fresh ? "Al día" : "Desactualizado", fresh ? "positive" : "warning")}</div>`;
 }
 
@@ -116,7 +116,7 @@ export function agingCsv(bucketId, sellerLower = "") {
   return { csv, filename, count: body.length };
 }
 
-// Cruce gerencial de los tres informes de Compudata importados en XAMPP: NV pendientes, inventario y OC en tránsito.
+// Cruce gerencial de los tres informes de Compudata importados en MySQL VGV: NV pendientes, inventario y OC en tránsito.
 function managementSummary(state) {
   const notes = state.salesNotes || [];
   const salesReady = state.salesSource?.status === "ok";
@@ -271,7 +271,7 @@ function commercialSummary(state) {
       ${sectionHeader("Resumen comercial", "Notas de venta pendientes y solicitudes comerciales.", `<button class="text-action" data-route="commercial-requests">Ir a Comercial <span>→</span></button>`)}
       <div class="metric-grid">
         ${metricCard("Notas de venta pendientes", String(salesNotes.length), `${clients} clientes · ${lines.length} líneas`, icon("request"))}
-        ${metricCard("Monto pendiente", money(pendingAmount), "Compudata vía XAMPP", icon("guide"))}
+        ${metricCard("Monto pendiente", money(pendingAmount), "Compudata · MySQL VGV", icon("guide"))}
         ${metricCard("NV con solicitud", `${notesWithRequest}/${salesNotes.length}`, "Notas con al menos una solicitud", icon("check"))}
         ${metricCard("Solicitudes comerciales", String(commercialRequests.length).padStart(2, "0"), `${awaitingValidation} por validar · ${readyToPlan} listas para planificar`, icon("request"))}
         ${metricCard("Inconsistencias del archivo", String(alertCount).padStart(2, "0"), "Líneas con alertas a revisar", icon("alert"))}
@@ -382,7 +382,7 @@ export function renderDashboard() {
           </button>
         `).join("")}
       </div>
-      <div class="dashboard-footnote">Compudata es la fuente oficial. Un robot exporta sus informes de NV pendientes, inventario y OC en tránsito y los importa en XAMPP; no es una consulta en tiempo real. Las solicitudes, planificaciones y guías son operación de demostración.</div>
+      <div class="dashboard-footnote">Compudata es la fuente oficial. Un robot exporta sus informes de NV pendientes, inventario y OC en tránsito y los envía a la API VGV, que los importa en MySQL; no es una consulta en tiempo real. Las solicitudes, planificaciones y guías son operación de demostración.</div>
     </section>
   `;
 }

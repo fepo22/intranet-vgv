@@ -1,0 +1,13 @@
+# Protección de archivos y carpetas internas
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    RewriteRule ^(app|config|database|routes|tests|vendor)(/|$) - [F,L,NC]
+    RewriteRule (^|/)\. - [F,L]
+</IfModule>
+
+<FilesMatch "^(composer\.(json|lock)|\.env.*)$">
+    Require all denied
+</FilesMatch>

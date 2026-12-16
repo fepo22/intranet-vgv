@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use Vgv\Intranet\Auth\SessionAuth;
 use Vgv\Intranet\Controllers\AuthController;
+use Vgv\Intranet\Controllers\ExtractorController;
 use Vgv\Intranet\Controllers\StateController;
 use Vgv\Intranet\Controllers\StagingController;
 use Vgv\Intranet\Controllers\GpsController;
@@ -27,8 +28,26 @@ final class ApiRouter
         }
 
         $admin = null;
+        // Integración máquina-a-máquina: token Bearer propio, sin cookie de sesión ni CSRF.
+        $extractorRoutes = [
+            '/api/integraciones/extractor/stock' => 'stock',
+            '/api/integraciones/extractor/notas-venta' => 'notas-venta',
+            '/api/integraciones/extractor/ordenes-compra' => 'ordenes-compra',
+        ];
+        if (isset($extractorRoutes[$path])) {
+            if ($method !== 'POST') JsonResponse::error('Método no permitido.', 405);
+            (new ExtractorController())->import($db, $extractorRoutes[$path]);
+        }
+        if ($path === '/api/integraciones/extractor/estado') {
+            if ($method !== 'GET') JsonResponse::error('Método no permitido.', 405);
+            (new ExtractorController())->status($db);
+        }
+
         if (str_starts_with($path, '/api/')) {
             $admin = Auth::require($db);
+        }
+        if ($path === '/api/integraciones/importaciones' && $method === 'GET') {
+            (new ExtractorController())->history($db);
         }
         if ($path === '/api/estado' && $method === 'GET') {
             (new StateController())->get($db, $admin);

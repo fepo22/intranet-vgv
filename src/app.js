@@ -1,4 +1,4 @@
-import { getState, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp } from "./data/store.js";
+import { getState, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp } from "./data/store.js";
 import { renderShell, toggleNavGroup, moveNavItem, resetNavOrder } from "./components/layout.js";
 import { escapeHtml } from "./components/ui.js";
 import { renderDashboard, renderAgingDetail, agingTitle, agingCsv } from "./views/dashboard.js";
@@ -558,6 +558,9 @@ function handleAction(button, event) {
     case "refresh-stock":
       loadStock(true);
       break;
+    case "refresh-imports":
+      loadImports();
+      break;
     case "inventory-page":
       inventoryFilters.page = Number(button.dataset.page);
       renderApp();
@@ -639,7 +642,7 @@ function handleAction(button, event) {
       openModal(`Seguimiento ${id}`, renderFollowUpForm(id), "Comentario y fecha próxima de entrega");
       break;
     case "view-aging":
-      openModal(agingTitle(id), renderAgingDetail(id), "Compudata vía XAMPP · antigüedad según fecha de emisión");
+      openModal(agingTitle(id), renderAgingDetail(id), "Compudata · MySQL VGV · antigüedad según fecha de emisión");
       break;
     case "export-aging": {
       const seller = button.closest(".panel")?.querySelector("[data-filter-seller-exact]")?.value || "";
@@ -918,6 +921,9 @@ document.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("hashchange", renderApp);
+window.addEventListener("hashchange", () => {
+  if (currentRoute() === "audit" && adminSession && !isPreview) loadImports();
+});
 
 async function loadSalesNotes(url = "/api/notas-pendientes", options = {}, successMessage = "") {
   setSalesSourceLoading();
@@ -984,6 +990,22 @@ async function loadOc(refresh = false) {
 }
 
 let stockLoading = false;
+let importsLoading = false;
+async function loadImports() {
+  if (importsLoading || !adminSession) return;
+  importsLoading = true;
+  try {
+    const response = await apiFetch("/api/integraciones/importaciones?limite=50");
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "No se pudo leer el historial de importaciones.");
+    setImports(payload.summary, payload.imports, payload.readAt);
+  } catch (error) {
+    setImportsError(error.message === "Failed to fetch" ? "No hay conexión con el servidor." : error.message);
+  } finally {
+    importsLoading = false;
+  }
+  if (currentRoute() === "audit" && !document.getElementById("modal-root")?.hasChildNodes()) renderApp();
+}
 async function loadStock(refresh = false, background = false) {
   if (stockLoading || !adminSession) return;
   stockLoading = true;
@@ -1055,12 +1077,14 @@ async function restoreAdminApp(admin, expiresInSeconds) {
   loadSalesNotes();
   loadStock();
   loadOc();
+  loadImports();
 }
 
 async function initializeAdminApp() {
   if (isPreview) {
     adminSession = { username: "Vista previa", preview: true };
     setActiveUserName(adminSession.username);
+    setImportsError("Vista previa: el historial de importaciones solo está disponible con sesión en el servidor.");
     restoring = false;
     toastMessage = "Modo vista previa: los cambios son temporales y no se guardan.";
     renderApp();

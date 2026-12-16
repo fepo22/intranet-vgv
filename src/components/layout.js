@@ -142,7 +142,7 @@ export function renderShell(route, content, toast = "", adminUsername = "") {
         <div class="workspace-chip"><span class="status-dot"></span><span>Entorno de demostración</span></div>
         <nav class="main-nav" aria-label="Navegación principal">${nav}</nav>
         <div class="sidebar-footer">
-          <div class="demo-note"><span>i</span><p>Operación de demostración.<br>Inventario, NV y OC: informes de Compudata importados en XAMPP.<br>Sin conexión directa a Compudata.</p></div>
+          <div class="demo-note"><span>i</span><p>Operación de demostración.<br>Inventario, NV y OC: informes de Compudata importados en MySQL VGV.<br>Sin conexión directa a Compudata.</p></div>
           <button class="nav-reset" type="button" data-action="reset-nav-order" title="Restablecer el orden del menú">Restablecer orden del menú</button><div class="sidebar-version">Prototipo navegable <span>v0.1</span></div>
         </div>
       </aside>

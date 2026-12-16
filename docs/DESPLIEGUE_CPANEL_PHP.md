@@ -31,7 +31,10 @@ php database/create-admin.php
 Copia `api/.env.example` a `api/.env`, restringe permisos a `0600` y configura:
 
 - `DB_*`: base operativa.
-- `STAGING_DB_*`: staging de Compudata, con cuenta de solo lectura si corresponde.
+- `STAGING_DB_*`: base de los reportes de Compudata. Vacío (`STAGING_DB_NAME=`) = base principal.
+  La API escribe en estas tablas al recibir los envíos del extractor, por lo que la cuenta necesita
+  `SELECT`, `INSERT`, `UPDATE` y `DELETE`.
+- `INTEGRATION_*`: límites de la integración con el extractor (ver `docs/INTEGRACION_EXTRACTOR.md`).
 - `ONWAY_*`: integración GPS opcional.
 - `APP_URL`: dominio HTTPS exacto.
 - `CORS_ALLOWED_ORIGINS`: dominio del frontend GitHub Pages.

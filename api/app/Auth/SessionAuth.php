@@ -35,7 +35,7 @@ final class SessionAuth
             'path' => '/',
             'secure' => $secure,
             'httponly' => true,
-            'samesite' => $secure ? 'None' : 'Lax',
+            'samesite' => 'Lax',
         ]);
     }
 
@@ -47,7 +47,7 @@ final class SessionAuth
             'path' => '/',
             'secure' => $secure,
             'httponly' => true,
-            'samesite' => $secure ? 'None' : 'Lax',
+            'samesite' => 'Lax',
         ]);
     }
 
@@ -59,7 +59,7 @@ final class SessionAuth
             'path' => '/',
             'secure' => $secure,
             'httponly' => false,
-            'samesite' => $secure ? 'None' : 'Lax',
+            'samesite' => 'Lax',
         ]);
     }
 
@@ -71,7 +71,7 @@ final class SessionAuth
             'path' => '/',
             'secure' => $secure,
             'httponly' => false,
-            'samesite' => $secure ? 'None' : 'Lax',
+            'samesite' => 'Lax',
         ]);
     }
 

@@ -11,6 +11,7 @@ import pymysql
 
 import oc_import
 import pending_import
+import report_sync
 from stock_import import FILE_PATTERN, connect, run_once
 
 
@@ -88,7 +89,7 @@ def export_and_import(
         if path is not None and current.get(path) == previous.get(path):
             desktop.acknowledge_export(path)
             importer(path)
-            LOG.info("Ciclo confirmado en XAMPP: %s", path.name)
+            LOG.info("Exportacion confirmada y procesada: %s", path.name)
             return path
         previous = current
         sleep(1)
@@ -167,6 +168,62 @@ def validate_destination() -> None:
         raise ValueError("Esta prueba solo permite el puerto 3306 de XAMPP.")
 
 
+def api_importer(outbox: "report_sync.Outbox", report_type: str) -> Callable[..., None]:
+    """Importador para el modo API: registra el archivo, lo valida y lo deja en el outbox (sin red)."""
+
+    def handle(path: Path, issued_range: tuple[date, date] | None = None) -> None:
+        report_sync.record_generated(outbox, report_type, path, issued_range)
+        report_sync.process_export(outbox, report_type, path, issued_range=issued_range)
+
+    return handle
+
+
+def run_api_cycle(
+    outbox: "report_sync.Outbox",
+    directory: Path,
+    desktop_factory: Callable[[], ReportDesktop],
+    *,
+    reports: tuple[str, ...],
+    pending_from: date,
+    oc_from: date,
+    interval: float = INTERVAL_SECONDS,
+    client_factory: Callable[[], object] | None = None,
+) -> dict[str, str]:
+    """Un ciclo del modo API: reenviar pendientes, extraer solo lo necesario y enviar."""
+    client_factory = client_factory or report_sync.VgvApiClient
+    with outbox.lock():
+        outbox.flush(client_factory)
+        desktop: ReportDesktop | None = None
+        failures: list[str] = []
+        for report_type in reports:
+            try:
+                if outbox.has_fresh_pending(report_type, interval):
+                    LOG.info("%s: hay un reporte reciente pendiente de envio; no se repite la extraccion.", report_type)
+                    continue
+                recovered = report_sync.recoverable_export(outbox, report_type, interval)
+                if recovered is not None:
+                    LOG.info("%s: se reutiliza la exportacion %s no enviada.", report_type, recovered[0].name)
+                    report_sync.process_export(outbox, report_type, recovered[0], issued_range=recovered[1])
+                    continue
+                if desktop is None:
+                    desktop = desktop_factory()
+                importer = api_importer(outbox, report_type)
+                if report_type == "stock":
+                    generate_and_import(desktop, directory, importer=importer)
+                elif report_type == "notas-venta":
+                    generate_and_import_pending(desktop, directory, issued_from=pending_from, importer=importer)
+                else:
+                    generate_and_import_oc(desktop, directory, issued_from=oc_from, importer=importer)
+            except (OSError, ValueError, TimeoutError) as error:
+                LOG.error("%s: extraccion fallida; se conserva la carga anterior: %s", report_type, error)
+                outbox.state.error(report_type, "extraccion", str(error))
+                failures.append(report_type)
+        results = outbox.flush(client_factory)
+    if failures:
+        raise RuntimeError(f"Extraccion incompleta: {', '.join(failures)}.")
+    return results
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Robot local de Compudata: generar, exportar e importar stock.")
     parser.add_argument("--directory", type=Path, default=Path(r"C:\Exporta"))
@@ -177,6 +234,10 @@ def main() -> int:
     parser.add_argument("--only-pending", action="store_true", help="Extraer solo articulos pendientes de notas de venta, sin inventario.")
     parser.add_argument("--oc-from", type=date.fromisoformat, default=PENDING_FROM, help="Fecha inicial (AAAA-MM-DD) de ordenes de compra con saldo por recibir.")
     parser.add_argument("--only-oc", action="store_true", help="Extraer solo articulos pendientes por orden de compra.")
+    parser.add_argument(
+        "--sink", choices=("api", "local-mysql"), default=os.environ.get("VGV_EXTRACTOR_SINK", "api"),
+        help="api: enviar a la API VGV por HTTPS (por defecto). local-mysql: modo de prueba con XAMPP local.",
+    )
     args = parser.parse_args()
     if args.only_pending and args.only_oc:
         parser.error("--only-pending y --only-oc son excluyentes.")
@@ -189,22 +250,39 @@ def main() -> int:
     from compudata_desktop import CompudataDesktop, DesktopLease
     from compudata_login import LoginError
 
+    reports = tuple(
+        name for name, enabled in (
+            ("stock", not (args.only_pending or args.only_oc)),
+            ("notas-venta", not args.only_oc),
+            ("ordenes-compra", not args.only_pending),
+        ) if enabled
+    )
     try:
-        validate_destination()
+        local = args.sink == "local-mysql"
+        if local:
+            validate_destination()
         export_files(args.directory)
+        outbox = None if local else report_sync.Outbox()
         with DesktopLease():
-            connect().close()
+            if local:
+                connect().close()
             scheduled = time.monotonic()
             while True:
                 try:
                     LOG.info("Esperando hasta 90 segundos para disponer de 30 segundos sin teclado/raton.")
-                    desktop = CompudataDesktop(args.compudata_exe)
-                    if not (args.only_pending or args.only_oc):
-                        generate_and_import(desktop, args.directory)
-                    if not args.only_oc:
-                        generate_and_import_pending(desktop, args.directory, issued_from=args.pending_from)
-                    if not args.only_pending:
-                        generate_and_import_oc(desktop, args.directory, issued_from=args.oc_from)
+                    if local:
+                        desktop = CompudataDesktop(args.compudata_exe)
+                        if "stock" in reports:
+                            generate_and_import(desktop, args.directory)
+                        if "notas-venta" in reports:
+                            generate_and_import_pending(desktop, args.directory, issued_from=args.pending_from)
+                        if "ordenes-compra" in reports:
+                            generate_and_import_oc(desktop, args.directory, issued_from=args.oc_from)
+                    else:
+                        run_api_cycle(
+                            outbox, args.directory, lambda: CompudataDesktop(args.compudata_exe),
+                            reports=reports, pending_from=args.pending_from, oc_from=args.oc_from,
+                        )
                 except LoginError as error:
                     LOG.error("Robot detenido: %s", error)
                     return 1

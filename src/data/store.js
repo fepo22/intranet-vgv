@@ -50,6 +50,7 @@ const state = {
   salesSource: { status: "loading", meta: null, error: "" },
   stock: { status: "loading", meta: null, items: {}, error: "" },
   oc: { status: "loading", meta: null, lines: [], error: "" },
+  imports: { status: "loading", summary: null, list: [], readAt: null, error: "" },
   quotations: [],
   purchaseOrders: [],
   requests: [],
@@ -102,6 +103,14 @@ export function setOc(lines, meta) {
 
 export function setOcError(error) {
   state.oc = { status: "error", meta: null, lines: [], error };
+}
+
+export function setImports(summary, list, readAt) {
+  state.imports = { status: "ok", summary, list, readAt, error: "" };
+}
+
+export function setImportsError(error) {
+  state.imports = { ...state.imports, status: "error", error };
 }
 
 // Cruce con el inventario por código: stock de la bodega de la NV y de las demás bodegas (stock bruto, sin descontar reservas).

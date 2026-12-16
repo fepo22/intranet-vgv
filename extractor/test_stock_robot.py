@@ -98,7 +98,7 @@ class ReportCycleTests(unittest.TestCase):
 
     def test_watch_skips_missed_intervals_instead_of_running_back_to_back(self):
         with (
-            patch("sys.argv", ["stock_robot.py", "--watch", "--allow-desktop-control"]),
+            patch("sys.argv", ["stock_robot.py", "--watch", "--allow-desktop-control", "--sink", "local-mysql"]),
             patch("stock_robot.validate_destination"),
             patch("stock_robot.export_files"),
             patch("stock_robot.connect"),

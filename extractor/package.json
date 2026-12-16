@@ -1,0 +1,12 @@
+{
+  "name": "vgv-extractor-xls-reader",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lector XLS local usado por el extractor Python de Compudata (read-stock-xls.js).",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "xlsx": "0.18.5"
+  }
+}

@@ -13,13 +13,12 @@ final class StagingController
     public function stock(PDO $db, array $admin): never
     {
         try {
-            $staging = databasePdo([
-                'STAGING_DB_HOST','STAGING_DB_PORT','STAGING_DB_NAME','STAGING_DB_USER','STAGING_DB_PASSWORD'
-            ]);
+            $staging = reportsPdo($db);
+
             JsonResponse::send((new StagingRepository($staging))->stock());
         } catch (\Throwable $error) {
             error_log('Inventario staging: ' . $error->getMessage());
-            JsonResponse::error('Inventario XAMPP no disponible. Verifica la conexión y que exista una importación confirmada.', 503);
+            JsonResponse::error('Inventario no disponible. Verifica la conexión y que exista una importación confirmada.', 503);
         }
     }
 
@@ -47,9 +46,8 @@ final class StagingController
             }
         }
         try {
-            $staging = databasePdo([
-                'STAGING_DB_HOST','STAGING_DB_PORT','STAGING_DB_NAME','STAGING_DB_USER','STAGING_DB_PASSWORD'
-            ]);
+            $staging = reportsPdo($db);
+
             $entry = (new StagingRepository($staging))->salesPending();
             $notes = $entry['notes'];
             $lineCount = array_sum(array_map(fn($note) => count($note['lines']), $notes));
@@ -124,9 +122,8 @@ final class StagingController
     public function oc(PDO $db, array $admin): never
     {
         try {
-            $staging = databasePdo([
-                'STAGING_DB_HOST','STAGING_DB_PORT','STAGING_DB_NAME','STAGING_DB_USER','STAGING_DB_PASSWORD'
-            ]);
+            $staging = reportsPdo($db);
+
             $entry = (new StagingRepository($staging))->ocPending();
             JsonResponse::send([
                 'meta'=>[

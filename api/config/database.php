@@ -24,3 +24,16 @@ function databasePdo(array $prefix = ['DB_HOST','DB_PORT','DB_NAME','DB_USER','D
         PDO::ATTR_EMULATE_PREPARES => false,
     ]);
 }
+
+/**
+ * Base que contiene los reportes de Compudata y las tablas de integración.
+ * Si STAGING_DB_NAME está vacío se usa la base principal (producción: vgv32_api).
+ */
+function reportsPdo(?PDO $main = null): PDO
+{
+    $name = envValue('STAGING_DB_NAME');
+    if ($name === null || trim($name) === '') {
+        return $main ?? databasePdo();
+    }
+    return databasePdo(['STAGING_DB_HOST','STAGING_DB_PORT','STAGING_DB_NAME','STAGING_DB_USER','STAGING_DB_PASSWORD']);
+}
