@@ -1,10 +1,10 @@
-# Arquitectura propuesta para Intranet VGV
+# Arquitectura vigente de Intranet VGV
 
 ## Estado y alcance
 
-Propuesta inicial basada en los requisitos y contrastada parcialmente con el snapshot entregado. No está validada contra los procesos reales ni contra los datos activos; requiere revisión del responsable antes de implementar. No contempla contratar infraestructura ni desplegar a producción.
+Arquitectura vigente tras la migración a PHP: frontend separado en `public/`, backend PHP/MySQL en `api/` y backend Node histórico archivado en `legacy/node-server/`. El despliegue operativo será cPanel; GitHub Pages se usa como preview.
 
-La auditoría del snapshot en `Descargas/App-Vgv-2.1.3-main/` confirmó un frontend estático que llama directamente a Apps Script/Sheets/Drive, más un prototipo independiente `Appweb-3.0`. Este último usa un store de demostración y no debe considerarse arquitectura ya aprobada ni persistencia real. Los archivos de frontend de la raíz y `.github-publish` son distintos; se debe seleccionar una fuente de verdad antes de cualquier transición.
+El frontend conservado mantiene los contratos REST existentes. No debe implementar lógica de autorización o credenciales sensibles en el navegador.
 
 ## Principios
 
@@ -17,9 +17,9 @@ La auditoría del snapshot en `Descargas/App-Vgv-2.1.3-main/` confirmó un front
 
 ## Componentes
 
-1. **Frontend PWA:** HTML, CSS y JavaScript modular; interfaz adaptable a escritorio y móvil. Service Worker para recursos de aplicación e IndexedDB para borradores/operaciones pendientes y metadatos de sincronización. Esto reemplaza la caché actual del shell, que no permite enviar operaciones offline.
-2. **API REST:** Node.js LTS y Express. Validación de entrada con Zod; rutas versionadas; capa de módulos de dominio, servicios y acceso a datos con Prisma.
-3. **PostgreSQL:** datos relacionales normalizados, claves foráneas, restricciones e índices definidos según consultas y reglas confirmadas.
+1. **Frontend estático:** HTML, CSS y JavaScript modular dentro de `public/`.
+2. **API REST:** PHP 8.2+ dentro de `api/`, rutas compatibles, PDO preparado y controladores modulares.
+3. **MySQL/MariaDB:** tablas operativas actuales y staging externo separado.
 4. **Archivos:** almacenamiento persistente externo a PostgreSQL, inicialmente en volumen local controlado; guardar metadatos y referencia al objeto en la base. Diseñar una abstracción de almacenamiento para permitir un destino compatible con S3 posteriormente.
 5. **Proxy e infraestructura local:** Docker Compose para desarrollo y Nginx como proxy en un entorno de despliegue futuro. HTTPS y endurecimiento del servidor se definirán en una fase de infraestructura, sin aprovisionar producción ahora.
 

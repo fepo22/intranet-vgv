@@ -1,7 +1,27 @@
 # Intranet VGV — Continuidad del desarrollo
 
 **Actualizado:** 11 de diciembre de 2026  
-**Estado:** demo con autenticación de administrador y persistencia MySQL; integración Compudata pendiente.
+**Estado:** backend PHP/MySQL implementado y separado; migración Node archivada. Pendiente crear la base real, ejecutar migraciones y validar integración HTTPS desde cPanel.
+
+## Arquitectura vigente
+
+- `public/`: frontend estático para GitHub Pages como preview o para despliegue estático directo.
+- `api/`: backend PHP 8.2+, PDO/MySQL, rutas REST y migraciones.
+- `legacy/node-server/`: backend Express anterior conservado únicamente como referencia histórica.
+- GitHub Actions despliega `public/` a Pages y `api/` por FTPS a cPanel.
+- La API mantiene contratos `/api/auth/*`, `/api/estado`, `/api/notas-pendientes`, `/api/stock`, `/api/oc` y `/api/gps/*`.
+- La autenticación usa cookies HttpOnly, sesión MySQL de ocho horas y CSRF en mutaciones.
+- Las credenciales reales no deben existir en repositorio, frontend, workflow ni archivos compartidos.
+
+## Separación frontend/backend - PHP
+
+- `public/` contiene exclusivamente el frontend listo para GitHub Pages.
+- `api/` contiene el backend PHP/MySQL; `api/public` es el Document Root público.
+- `legacy/node-server/` conserva el backend Express anterior para auditoría y migración,
+  pero no forma parte del despliegue PHP ni debe instalarse en producción.
+- GitHub Pages permanece como preview/conexión hacia el backend cPanel mediante
+  `https://intranet.vgv.cl` y `CORS_ALLOWED_ORIGINS`.
+- El despliegue cPanel de GitHub Actions instala Composer y publica únicamente `api/`.
 
 ## Alcance actual
 
@@ -105,6 +125,18 @@ Instalación, variables de entorno y límites en
 [Despliegue cPanel — prueba local de stock](docs/DESPLIEGUE_CPANEL.md).
 
 ## Decisiones funcionales vigentes
+
+### Despliegue backend
+
+- El frontend y el backend deben desplegarse juntos en el subdominio cPanel,
+  manteniendo las llamadas relativas `/api/*` y una única aplicación HTTP.
+- GitHub Pages conserva una preview estática del frontend. No se debe presentar
+  como entorno operativo persistente mientras esté aislado del backend cPanel.
+- cPanel ejecuta el backend Express mediante Passenger. La base operativa es
+  MySQL/MariaDB del hosting y las credenciales se configuran en las variables
+  de entorno de la aplicación Node.js, nunca en el repositorio.
+- La integración directa con Compudata es una fase posterior y solo deberá
+  ejecutarse mediante una cuenta de base de datos dedicada de solo lectura.
 
 - Compudata es la fuente oficial. Los cuatro Excel revisados son antecedentes para identificar campos y estructuras, no fuentes operativas.
 - La integración futura será mediante una capa backend de solo lectura al servidor MySQL de Compudata. No hay credenciales, consultas ni conexiones implementadas.

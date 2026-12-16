@@ -1,4 +1,4 @@
-name: Deploy a cPanel (FTP)
+name: Deploy PHP backend to cPanel (FTPS)
 
 on:
   push:
@@ -14,15 +14,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Configurar PHP
+        uses: shivammathur/setup-php@v2
         with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: server/package-lock.json
-      - run: npm ci
-        working-directory: server
-      - run: npm test
-        working-directory: server
+          php-version: '8.2'
+          coverage: none
+          tools: composer
+      - name: Instalar dependencias PHP
+        run: composer install --no-dev --prefer-dist --no-interaction --working-dir=api
+      - name: Revisar sintaxis PHP
+        run: find api -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Ejecutar pruebas PHP
+        run: php api/tests/run.php
 
   deploy:
     needs: test
@@ -30,15 +33,19 @@ jobs:
     environment: keyIntra
     steps:
       - uses: actions/checkout@v4
+      - name: Configurar PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+          tools: composer
+      - name: Instalar dependencias PHP
+        run: composer install --no-dev --prefer-dist --no-interaction --working-dir=api
 
       - name: Preparar paquete de despliegue
         run: |
-          mkdir -p dist/server/tmp dist/src
-          cp index.html .htaccess dist/
-          cp -r src/. dist/src/
-          cp server/*.js server/package.json server/package-lock.json dist/server/
-          # Passenger reinicia la app cuando cambia tmp/restart.txt
-          echo "$GITHUB_SHA" > dist/server/tmp/restart.txt
+          mkdir -p dist/api
+          cp -a api/. dist/api/
 
       - name: Normalizar host FTP
         id: ftp
@@ -59,4 +66,4 @@ jobs:
           protocol: ftps
           port: 21
           local-dir: ./dist/
-          server-dir: ${{ secrets.FTP_SERVER_DIR || 'public_html/vgv.cl/intranet/' }}
+          server-dir: ${{ secrets.FTP_SERVER_DIR || 'public_html/vgv.cl/intranet/api/' }}

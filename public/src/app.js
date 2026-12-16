@@ -15,6 +15,7 @@ import { renderPurchaseOrderDetail, renderCommitmentDetail, renderOcDetail, rend
 import { renderPlanningInbox } from "./views/planning-inbox.js";
 import { MAINTENANCE_EDIT_ROLES, renderMaintenance, renderMaintenanceDetail, renderMaintenanceForm } from "./views/maintenance.js";
 import { renderInventory } from "./views/inventory.js";
+import { apiUrl, setCsrfToken, csrfToken } from "./api-config.js";
 
 let inventoryFilters = { query: "", warehouse: "", page: 1 };
 const isPreview = new URLSearchParams(window.location.search).get("preview") === "1"
@@ -114,7 +115,9 @@ async function apiFetch(url, options = {}) {
   if (isPreview) {
     throw new Error("Modo vista previa: esta acción no se comunica con el servidor.");
   }
-  const response = await fetch(url, { ...options, cache: "no-store" });
+  const headers = new Headers(options.headers || {});
+  if (csrfToken) headers.set("X-CSRF-Token", csrfToken);
+  const response = await fetch(apiUrl(url), { ...options, headers, cache: "no-store", credentials: "include" });
   if (response.status === 401 && adminSession) {
     expireAdminSession("Tu sesión expiró. Inicia sesión nuevamente.");
     throw new Error("Tu sesión expiró. Inicia sesión nuevamente.");
@@ -128,15 +131,17 @@ async function submitAdminLogin(form) {
   button.disabled = true;
   button.textContent = "Ingresando...";
   try {
-    const response = await fetch("/api/auth/login", {
+    const response = await fetch(apiUrl("/api/auth/login"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: formData.get("username"), password: formData.get("password") }),
-      cache: "no-store"
+      cache: "no-store",
+      credentials: "include"
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || "No se pudo iniciar sesión.");
     authMessage = "";
+    setCsrfToken(payload.csrfToken);
     await restoreAdminApp(payload.admin, payload.expiresInSeconds);
   } catch (error) {
     authMessage = error.message === "Failed to fetch"
@@ -155,7 +160,7 @@ async function logoutAdmin() {
   if (!adminSession || loggingOut) return;
   loggingOut = true;
   try {
-    const response = await fetch("/api/auth/logout", { method: "POST", cache: "no-store" });
+    const response = await apiFetch("/api/auth/logout", { method: "POST" });
     const payload = await response.json().catch(() => ({}));
     window.clearTimeout(sessionTimer);
     sessionTimer = null;
@@ -1063,7 +1068,7 @@ async function initializeAdminApp() {
   }
   renderAuthLoading();
   try {
-    const response = await fetch("/api/auth/session", { cache: "no-store" });
+    const response = await fetch(apiUrl("/api/auth/session"), { cache: "no-store", credentials: "include" });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || "No se pudo comprobar la sesión.");
     if (!payload.authenticated) {
@@ -1071,6 +1076,7 @@ async function initializeAdminApp() {
       renderLogin();
       return;
     }
+    setCsrfToken(payload.csrfToken);
     await restoreAdminApp(payload.admin, payload.expiresInSeconds);
   } catch (error) {
     adminSession = null;

@@ -1,30 +1,35 @@
-# Deploy GitHub → subdominio cPanel por FTPS
+# Frontend GitHub Pages y backend PHP en cPanel
 
-Flujo: push a `main` → GitHub Actions corre las pruebas → arma un paquete (`index.html`, `.htaccess`, `src/`, `server/*.js`, `package*.json`) → lo sube por FTPS a cPanel y actualiza `server/tmp/restart.txt`, lo que hace que Passenger reinicie la app Node. Solo se envían los archivos que cambiaron. La base de datos es la MySQL del hosting; sus credenciales viven únicamente en las variables de la app Node.js en cPanel.
+## Distribución
 
-## 1. cPanel (una sola vez)
+- GitHub Pages publica `public/` como preview estático.
+- cPanel recibe `api/` como backend PHP.
+- El backend conserva las rutas `/api/*` usadas por el frontend.
+- Node.js no participa en el despliegue ni en producción.
 
-1. **Subdominio** con **AutoSSL**.
-2. **MySQL**: base y usuario con *All Privileges*.
-3. **Node.js App**: application root `public_html/vgv.cl/intranet/server`, URL = el subdominio, startup file `server.js`. Variables: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `NODE_ENV=production`.
-4. **FTP Accounts**: usa una cuenta FTP (idealmente dedicada al deploy). Datos en *Configuración manual*: servidor `ftp.<dominio>`, puerto **21** (FTPS explícito).
-5. Tras el primer deploy, en la app Node.js pulsa **Run NPM Install** y **Restart**. Repite *Run NPM Install* solo cuando cambie `server/package.json`.
-6. Crea el administrador inicial según [DESPLIEGUE_CPANEL.md](./DESPLIEGUE_CPANEL.md).
+## GitHub Actions
 
-## 2. Secrets de GitHub
+El workflow `deploy-pages.yml` copia `public/index.html` y `public/src/`.
+El workflow `deploy-cpanel.yml` instala dependencias PHP, ejecuta pruebas y sube
+`api/` por FTPS.
 
-En Settings → Environments → **keyIntra** → Environment secrets:
+Secrets requeridos:
 
-| Secret | Valor |
+| Secret | Uso |
 | --- | --- |
-| `FTP_HOST` | `ftp.vgv.cl` |
-| `FTP_USER` | Usuario FTP completo (p. ej. `usuario@vgv.cl`) |
-| `FTP_PASSWORD` | Contraseña de esa cuenta FTP |
-| `FTP_SERVER_DIR` | (Opcional, por defecto `public_html/vgv.cl/intranet/`) Carpeta destino **relativa al inicio de la cuenta FTP** (`/home/vgv32`), con `/` final. Usa `/` o la ruta que corresponda si la cuenta entra directamente en otra carpeta |
+| `FTP_HOST` | Host FTPS de cPanel |
+| `FTP_USER` | Usuario FTP dedicado |
+| `FTP_PASSWORD` | Contraseña FTP |
+| `FTP_SERVER_DIR` | Carpeta destino del backend, por ejemplo `public_html/vgv.cl/intranet/api/` |
 
-## Notas
+## cPanel
 
-- El nombre de la carpeta debe coincidir con el *application root* de la app Node.js (`.../intranet/server`).
-- La carpeta está dentro de `public_html`: la app Node.js (Passenger) atiende la URL, pero si se desactiva, los `.js` de `server/` quedarían accesibles por web. Mantén la app activa o mueve el destino fuera de `public_html`.
-- Si la conexión falla, prueba con un cliente FTP (FileZilla, FTPS explícito, puerto 21) y confirma el inicio de la cuenta para fijar `FTP_SERVER_DIR`.
-- El primer deploy sube todo; los siguientes solo diferencias (estado en `.ftp-deploy-sync-state.json` en el servidor).
+1. Crea la base y usuario MySQL.
+2. Define el Document Root del subdominio como `api/public`.
+3. Configura PHP 8.2+ y las variables de entorno.
+4. Ejecuta `composer install --no-dev`.
+5. Ejecuta `php database/migrate.php`.
+6. Ejecuta `php database/create-admin.php`.
+7. Activa HTTPS y configura `APP_URL` y `CORS_ALLOWED_ORIGINS`.
+
+Consulta [DESPLIEGUE_CPANEL_PHP.md](DESPLIEGUE_CPANEL_PHP.md).

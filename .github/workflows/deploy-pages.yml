@@ -23,8 +23,8 @@ jobs:
       - name: Build static preview
         run: |
           mkdir -p dist
-          cp index.html dist/
-          cp -r src dist/
+          cp public/index.html dist/
+          cp -r public/src dist/
           test -f dist/index.html
 
       - name: Upload Pages artifact

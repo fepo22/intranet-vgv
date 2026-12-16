@@ -1,5 +1,15 @@
 # Plan de desarrollo por fases
 
+## Estado PHP actualizado
+
+Completado: auditoría Express, migración de estructuras PHP/MySQL, separación de
+`public/` y `api/`, autenticación/sesión/CSRF, migraciones, staging, endpoints GPS
+y suite PHP inicial.
+
+Pendiente condicionado por cPanel: crear MySQL, ejecutar migraciones, crear
+administrador con `password_hash()`, configurar dominios/CORS/HTTPS y validar
+integración extremo a extremo.
+
 ## Principio de avance
 
 Construir en entregas pequeñas con criterios de aceptación, pruebas y documentación. Cada fase tiene una puerta de aprobación; no avanzar con defectos críticos ni convertir propuestas o requisitos no confirmados en reglas de negocio. Este documento es planificación: la actualización funcional integral vigente no autoriza comenzar desarrollo.

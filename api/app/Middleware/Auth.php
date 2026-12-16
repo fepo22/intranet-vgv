@@ -1,0 +1,33 @@
+<?php
+declare(strict_types=1);
+
+namespace Vgv\Intranet\Middleware;
+
+use PDO;
+use Vgv\Intranet\Auth\SessionAuth;
+use Vgv\Intranet\Support\JsonResponse;
+
+final class Auth
+{
+    public static function require(PDO $db): array
+    {
+        $admin = SessionAuth::requireAdmin($db);
+        if (!$admin) JsonResponse::error('Debes iniciar sesión para continuar.', 401);
+        return $admin;
+    }
+
+    public static function requireCsrf(PDO $db, array $admin): void
+    {
+        $provided = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+        $storedHash = (string)($admin['csrf_token_hash'] ?? '');
+        $cookieToken = SessionAuth::getCsrfToken();
+        if ($storedHash === '' || !is_string($provided) || strlen($provided) < 20 || $cookieToken !== $provided) {
+            JsonResponse::error('Token CSRF inválido.', 403);
+        }
+        // The controller login cannot reveal the original token to session lookup.
+        // The frontend keeps the token returned at login and it must hash equally.
+        if (!hash_equals($storedHash, hash('sha256', $provided))) {
+            JsonResponse::error('Token CSRF inválido.', 403);
+        }
+    }
+}
