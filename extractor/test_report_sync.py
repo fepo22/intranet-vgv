@@ -158,6 +158,35 @@ class OutboxTests(unittest.TestCase):
         state = self.outbox.state.report("stock")
         self.assertEqual(state["last_extraction_success"]["file"], self.xls.name)
 
+    def test_processed_source_is_archived_in_configured_processing_directory(self):
+        processing = self.root / "processing"
+        outbox = report_sync.Outbox(self.root / "state", {"processing": processing})
+        export = self.export(report_sync.file_sha256(self.xls))
+        report_sync.process_export(outbox, "stock", self.xls, reader=MagicMock(return_value=export))
+        archives = list((processing / "stock").glob("*.xls"))
+        self.assertEqual(len(archives), 1)
+        self.assertEqual(archives[0].read_bytes(), self.xls.read_bytes())
+        self.assertEqual(outbox.state.report("stock")["last_extraction_success"]["processing_file"], str(archives[0]))
+
+    def test_file_replaced_after_desktop_confirmation_is_not_processed(self):
+        signature = report_sync.file_signature(self.xls)
+        self.xls.write_bytes(b"replacement")
+        reader = MagicMock()
+        with self.assertRaisesRegex(ValueError, "cambió después"):
+            report_sync.process_export(self.outbox, "stock", self.xls, reader=reader, expected_signature=signature)
+        reader.assert_not_called()
+        self.assertEqual(self.outbox.pending("stock"), [])
+
+    def test_operation_log_rotates_and_redacts_integration_token(self):
+        path = self.root / "stock.log"
+        path.write_bytes(b"x" * 1_000_000)
+        with report_sync.operation_log(path, "stock"):
+            report_sync.LOG.warning("Respuesta de prueba: %s", TOKEN)
+        self.assertTrue(path.with_suffix(".log.1").is_file())
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("[TOKEN OCULTO]", text)
+        self.assertNotIn(TOKEN, text)
+
     def test_newer_extraction_supersedes_older_pending(self):
         first = self.outbox.enqueue("stock", report_sync.build_payload("stock", self.export("a" * 64)))
         second = self.outbox.enqueue("stock", report_sync.build_payload("stock", self.export("b" * 64)))
@@ -203,6 +232,30 @@ class OutboxTests(unittest.TestCase):
         self.assertTrue(second.acquire())
         second.release()
 
+    def test_report_locks_are_independent_and_state_updates_do_not_overwrite(self):
+        first = self.outbox.lock("stock")
+        second = self.outbox.lock("notas-venta")
+        self.assertTrue(first.acquire())
+        self.assertTrue(second.acquire())
+        first.release()
+        second.release()
+
+        other_state = report_sync.SyncState(self.root / "state" / "state.json")
+        self.outbox.state.record("stock", "last_run", {"value": 1})
+        other_state.record("notas-venta", "last_run", {"value": 2})
+        self.assertEqual(self.outbox.state.report("stock")["last_run"]["value"], 1)
+        self.assertEqual(self.outbox.state.report("notas-venta")["last_run"]["value"], 2)
+
+    def test_flush_can_send_only_one_report(self):
+        self.outbox.enqueue("stock", {"source": {"sha256": "a" * 64, "modified_at": "one"}})
+        self.outbox.enqueue("notas-venta", {"source": {"sha256": "b" * 64, "modified_at": "two"}})
+        client = MagicMock()
+        client.send_report.return_value = MagicMock(status=200, body={"success": True, "status": "imported"})
+        self.assertEqual(self.outbox.flush(lambda: client, "stock"), {"stock": "imported"})
+        client.send_report.assert_called_once()
+        self.assertEqual(client.send_report.call_args.args[0], "stock")
+        self.assertEqual(len(self.outbox.pending("notas-venta")), 1)
+
     def test_latest_stable_export_ignores_file_still_being_written(self):
         writing = self.root / "Articulos_por_Bodegas_2.xls"
         writing.write_bytes(b"partial")
@@ -237,6 +290,7 @@ class ApiCycleTests(unittest.TestCase):
         with (
             patch("stock_robot.generate_and_import", side_effect=TimeoutError("sin exportacion")),
             patch("stock_robot.generate_and_import_pending") as pending,
+            patch("compudata_desktop.DesktopLease"),
         ):
             with self.assertRaises(RuntimeError):
                 run_api_cycle(

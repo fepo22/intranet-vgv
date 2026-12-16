@@ -1,4 +1,5 @@
 import { getState, getRequestableQty, getLineStock, getNoteFollowUp, getNoteFollowUps } from "../data/store.js";
+import { isReportStale } from "../data/report-freshness.js";
 import { badge, button, dataTable, notice, pageHeading, searchBar, sectionHeader, stockInfo, escapeHtml, formatDate } from "../components/ui.js";
 
 const todayIso = () => {
@@ -215,7 +216,8 @@ function salesSourceNotice(source) {
     ? `Compudata (MySQL VGV): carga #${meta.importId} (${meta.source}) · exportado ${when}${meta.issuedFrom ? ` · NV emitidas desde ${meta.issuedFrom}` : ""}`
     : meta.origin === "ruta" ? `Ruta: ${meta.source} · archivo modificado ${when}` : `Archivo cargado manualmente: ${meta.source}`;
   const text = `${origin}. ${meta.noteCount} notas, ${meta.lineCount} líneas${meta.alertCount ? `, ${meta.alertCount} inconsistencias a revisar` : ""}.`;
-  return notice("Origen de datos", text, meta.alertCount ? "warning" : "success");
+  const stale = meta.origin === "mysql" && isReportStale(meta);
+  return notice(stale ? "Copia de notas de venta desactualizada" : "Origen de datos", text, stale || meta.alertCount ? "warning" : "success");
 }
 
 function filterToolbar(dateLabel, count, extra = "") {

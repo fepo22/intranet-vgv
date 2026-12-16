@@ -1,4 +1,5 @@
 import { getState, getCommitmentVsStock, getRequestableQty } from "../data/store.js";
+import { isReportStale } from "../data/report-freshness.js";
 import { badge, button, dataTable, pageHeading, searchBar, sectionHeader, escapeHtml } from "../components/ui.js";
 
 export function supplyLineRow(index = 0) {
@@ -277,7 +278,7 @@ export function renderSupplyRequests() {
   const deficitCount = commitments.filter((row) => row.balance != null && row.balance < 0).length;
   const stockMeta = state.stock.meta;
   const commitmentPanel = canView ? `
-    <details class="panel panel--accordion" open><summary class="accordion__summary">${sectionHeader("Comprometido por Notas de Venta vs. inventario", stockReady ? `Pendiente de las NV contra el stock bruto de las bodegas (sin descontar reservas). ${deficitCount} producto(s) con déficit. Inventario: ${escapeHtml(stockMeta?.fileModified ? new Date(stockMeta.fileModified).toLocaleString("es-CL") : "—")}${stockMeta?.stale ? " · copia desactualizada" : ""}.` : `Inventario no disponible: ${escapeHtml(state.stock.error || "cargando…")}. Se muestra solo lo comprometido.`)}<span class="accordion__chevron" aria-hidden="true">⌄</span></summary><div class="accordion__body"><div class="accordion__search">${searchBar("Buscar producto o código")}</div>
+    <details class="panel panel--accordion" open><summary class="accordion__summary">${sectionHeader("Comprometido por Notas de Venta vs. inventario", stockReady ? `Pendiente de las NV contra el stock bruto de las bodegas (sin descontar reservas). ${deficitCount} producto(s) con déficit. Inventario: ${escapeHtml(stockMeta?.fileModified ? new Date(stockMeta.fileModified).toLocaleString("es-CL") : "—")}${isReportStale(stockMeta) ? " · copia desactualizada" : ""}.` : `Inventario no disponible: ${escapeHtml(state.stock.error || "cargando…")}. Se muestra solo lo comprometido.`)}<span class="accordion__chevron" aria-hidden="true">⌄</span></summary><div class="accordion__body"><div class="accordion__search">${searchBar("Buscar producto o código")}</div>
       ${commitmentFilters(commitmentRows.length)}
       ${dataTable(["Producto", "Comprometido en NV", "Stock inventario", "Saldo (stock − comprometido)", "En tránsito (OC)", "Estado"], commitmentRows, "No hay Notas de Venta pendientes cargadas.")}
     </div></details>` : "";
@@ -291,7 +292,7 @@ export function renderSupplyRequests() {
     <td>${committedTotal ? `${((entry.pendingValue / committedTotal) * 100).toLocaleString("es-CL", { maximumFractionDigits: 1 })}%` : "—"}</td>
   </tr>`);
   const transitPanel = canView ? `
-    <details class="panel panel--accordion" open><summary class="accordion__summary">${sectionHeader("Materiales comprados pendientes de recibir (OC)", ocReady ? `Comprometido con proveedores: ${formatMoney(committedTotal)} en ${suppliers.length} proveedor(es). ${escapeHtml(ocOriginText(state.oc.meta))}${state.oc.meta?.stale ? " · copia desactualizada" : ""}. Haz clic en un proveedor para ver sus Notas de Venta asociadas.` : `OC en tránsito no disponibles: ${escapeHtml(state.oc.error || "cargando…")}.`)}<span class="accordion__chevron" aria-hidden="true">⌄</span></summary><div class="accordion__body"><div class="accordion__search">${searchBar("Buscar proveedor")}</div>
+    <details class="panel panel--accordion" open><summary class="accordion__summary">${sectionHeader("Materiales comprados pendientes de recibir (OC)", ocReady ? `Comprometido con proveedores: ${formatMoney(committedTotal)} en ${suppliers.length} proveedor(es). ${escapeHtml(ocOriginText(state.oc.meta))}${isReportStale(state.oc.meta) ? " · copia desactualizada" : ""}. Haz clic en un proveedor para ver sus Notas de Venta asociadas.` : `OC en tránsito no disponibles: ${escapeHtml(state.oc.error || "cargando…")}.`)}<span class="accordion__chevron" aria-hidden="true">⌄</span></summary><div class="accordion__body"><div class="accordion__search">${searchBar("Buscar proveedor")}</div>
       ${supplierFilters(supplierRows.length)}
       ${dataTable(["#", "Proveedor", "Monto comprometido", "% del total"], supplierRows, "No hay materiales pendientes de OC cargados.")}
     </div></details>` : "";

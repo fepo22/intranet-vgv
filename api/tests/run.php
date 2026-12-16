@@ -16,11 +16,23 @@ use Vgv\Intranet\Auth\SessionAuth;
 use Vgv\Intranet\Services\ReportPayloadValidator;
 use Vgv\Intranet\Services\SalesPendingParser;
 use Vgv\Intranet\Services\OcParser;
+use Vgv\Intranet\Support\ReportFreshness;
 
 $tests = [];
 $test = static function(string $name, callable $fn) use (&$tests): void {
     $tests[] = [$name, $fn];
 };
+
+$test('Compudata freshness expires at the report interval plus its grace period', function(): bool {
+    $file = '2026-12-16T12:00:00Z';
+    foreach (['stock' => 270, 'notas-venta' => 150, 'ordenes-compra' => 150] as $type => $minutes) {
+        $deadline = strtotime($file) + $minutes * 60;
+        if (ReportFreshness::metadata($type, $file, $deadline - 1)['stale']) return false;
+        if (!ReportFreshness::metadata($type, $file, $deadline)['stale']) return false;
+        if (strtotime(ReportFreshness::metadata($type, $file, $deadline)['freshUntil']) !== $deadline) return false;
+    }
+    return ReportFreshness::metadata('stock', null) === ['freshUntil' => null, 'stale' => true];
+});
 
 $test('password hash verifies matching password', fn() =>
     PasswordVerifier::verify('MigracionSegura123!', PasswordVerifier::hashPassword('MigracionSegura123!')));

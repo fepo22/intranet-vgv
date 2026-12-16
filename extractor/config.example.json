@@ -1,0 +1,36 @@
+{
+  "compudata": {
+    "executable": "Z:\\CRM7_Ventas\\MENU7_FE.exe"
+  },
+  "paths": {
+    "compudata_dir": "Z:\\CRM7_Ventas",
+    "export_dir": "C:\\Exporta",
+    "processing_dir": "%LOCALAPPDATA%\\VGV\\extractor\\processing",
+    "pending_dir": "%LOCALAPPDATA%\\VGV\\extractor\\outbox",
+    "sent_dir": "%LOCALAPPDATA%\\VGV\\extractor\\sent",
+    "rejected_dir": "%LOCALAPPDATA%\\VGV\\extractor\\rejected",
+    "superseded_dir": "%LOCALAPPDATA%\\VGV\\extractor\\superseded",
+    "state_dir": "%LOCALAPPDATA%\\VGV\\extractor",
+    "logs_dir": "%LOCALAPPDATA%\\VGV\\extractor\\logs"
+  },
+  "schedule": {
+    "reference_time": "08:00",
+    "business_start": "08:00",
+    "business_end": "20:00",
+    "business_days": [0, 1, 2, 3, 4],
+    "run_tick_minutes": 15,
+    "max_attempts_per_slot": 3,
+    "retry_delay_minutes": 15,
+    "desktop_lock_timeout_minutes": 90,
+    "interval_minutes": {
+      "stock_minutes": 240,
+      "pending_sales_minutes": 120,
+      "purchase_orders_minutes": 120
+    }
+  },
+  "api": {
+    "url": "https://api.vgv.cl",
+    "timeout_seconds": 60,
+    "retry_attempts": 3
+  }
+}

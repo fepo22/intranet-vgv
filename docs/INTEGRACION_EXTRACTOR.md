@@ -7,7 +7,7 @@ Guía de operación de la integración. El diagnóstico previo está en
 
 ```
 Compudata (MENU7_FE.exe)
-  └─ stock_robot.py (Windows, tarea programada cada 15 min, L-V 8:00–19:00)
+  └─ extractor_runner.py / stock_robot.py (tres tareas de Windows)
        ├─ compudata_desktop.py / compudata_login.py      automatización de escritorio (sin cambios)
        ├─ C:\Exporta\*.xls                               exportación nativa
        ├─ stock_import / pending_import / oc_import      lectura y validación (read-stock-xls.js)
@@ -36,31 +36,51 @@ como opción explícita de desarrollo: `stock_robot.py --sink local-mysql`.
 3. `memory_limit` de PHP ≥ 128 MB (el inventario tiene ~30.000 filas).
 4. `api/public/.htaccess` ya reenvía la cabecera `Authorization` a PHP.
 
-### Tokens de integración (CLI, solo por SSH/terminal de cPanel)
+### Crear el token desde cPanel, sin SSH
+
+1. En **Administrador de archivos**, ubica la carpeta desplegada que contiene `database/integration-token.php`
+   y `config/database.php`. Usa esa ruta real (no el Document Root `public`).
+2. Desde **cPanel → Avanzado → Terminal**, entra a esa carpeta. Verifica PHP CLI 8.2 o superior y `pdo_mysql`
+   antes de operar. Si `php` apunta a otra versión, usa el binario CLI que indique el proveedor; en EasyApache
+   4 suele ser `/opt/cpanel/ea-php82/root/usr/bin/php`.
+3. Ejecuta `list` primero. Si falla porque no existe la tabla, detente y coordina las migraciones
+   en la base que usa `reportsPdo()` (principal o staging, según `STAGING_DB_NAME`). No crees
+   un usuario de la Intranet para resolverlo.
 
 ```bash
-cd api
-php database/integration-token.php create "PC Compudata bodega" --days=365 [--scopes=stock,notas-venta,ordenes-compra] [--ips=200.1.2.3]
+cd /ruta/real/del/backend
+php -v
+php -m | grep -Fx pdo_mysql
 php database/integration-token.php list
-php database/integration-token.php revoke <id>
+php database/integration-token.php create "VGV.Extractor" --days=365 --scopes=stock,notas-venta,ordenes-compra
 ```
 
-- El token (`vgvx_<id>.<secreto>`) se muestra **una sola vez**; en la base solo queda su SHA-256.
+- El token (`vgvx_<prefijo>.<secreto>`) se muestra **una sola vez**; MySQL guarda su SHA-256,
+  el prefijo público y los metadatos de la credencial. No redirijas la salida a archivos, correo, logs o
+  transcripciones de terminal. Copia el token directamente al prompt de Windows y limpia el portapapeles.
+- En Windows, usa `set-token` con la misma cuenta que ejecutará las tareas. `check` debe indicar
+  `success: true`, `client: "VGV.Extractor"` y los tres alcances. La consulta no importa reportes, pero
+  actualiza el último uso de la credencial. No definas `VGV_EXTRACTOR_TOKEN` si quieres comprobar
+  la credencial guardada en Windows: esa variable tiene prioridad.
+- Para rotar sin interrumpir el extractor, anota el ID anterior con `list`, crea otra credencial con el
+  mismo nombre, sustituye el token en Windows y ejecuta `check`. Después revoca el ID **anterior** con
+  `php database/integration-token.php revoke ID_ANTERIOR`. Si el token se expuso, revócalo de inmediato.
 - Alcances por reporte, expiración, lista opcional de IP y revocación inmediata.
 - 10 fallos de autenticación desde una IP en 15 min → HTTP 429 durante el resto de la ventana
   (afecta también a un token válido desde esa IP).
 - Es independiente de la sesión de administradores: no usa cookies, no requiere CSRF y CORS no lo
   habilita para navegadores (la lista de cabeceras permitidas no incluye `Authorization`).
+- Si **Terminal** no está disponible, pide al proveedor que lo habilite o ejecute el CLI mediante un
+  procedimiento seguro. No publiques un generador web ni utilices un cron que envíe el token por correo.
 
 ## 3. Equipo Windows del extractor
 
 ```powershell
 cd extractor
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-npm.cmd ci                                         # SheetJS para read-stock-xls.js
+.\install.ps1 -SkipTaskRegistration                    # prepara dependencias y verifica rutas sin activar las tareas
 .\.venv\Scripts\python.exe vgv_api_client.py set-token   # pega el token; se guarda en el Administrador de credenciales
 .\.venv\Scripts\python.exe vgv_api_client.py check       # verifica HTTPS, token y alcances
+.\install.ps1                                          # registra las tareas cuando el equipo esté listo
 ```
 
 El token se guarda como credencial genérica de Windows `VGV.Extractor.API` (protegida por DPAPI con el
@@ -78,20 +98,20 @@ usuario de Windows). Alternativa: variable de entorno `VGV_EXTRACTOR_TOKEN` (no 
 
 ### Automatización
 
-`register_stock_task.ps1 [-IntervalMinutes 15] [-StartHour 8] [-EndHour 19]` registra la tarea
-"APPTMS Inventario Compudata" (L-V, cada 15 min, sin solapamiento `IgnoreNew`, límite 45 min).
-Cada ejecución llama a `run_stock_robot.ps1`, que corre **un ciclo**:
+`install.ps1` registra tres tareas. Con la configuración inicial (`config.example.json`), de lunes a
+viernes entre 08:00 y 20:00, stock se programa cada 4 horas y notas de venta y órdenes de compra
+cada 2 horas. El disparo de 15 minutos solo evalúa si corresponde extraer o reintentar un envío.
+Al iniciar sesión se evalúa el turno vigente de cada reporte, sin acumular los anteriores.
 
-1. Toma el bloqueo `extractor.lock` (y el mutex de escritorio existente); si otro ciclo corre, sale.
-2. Reenvía los pendientes del outbox.
-3. Por cada reporte: si hay un pendiente de menos de 15 min, no vuelve a extraer; si el robot generó
-   un archivo hace menos de 15 min que no se procesó, lo reutiliza; si no, extrae desde Compudata.
-4. Solo procesa archivos con tamaño estable y ≥ 10 s sin modificaciones (no lee Excel incompletos).
-5. Valida, encola (gzip) y envía. Sin conexión: el archivo y el payload se conservan, se registra el
-   error y queda pendiente para el siguiente ciclo.
+Cada tarea bloquea solo su tipo de reporte, reintenta su pendiente y recupera un Excel ya confirmado
+cuando corresponde. El mutex de Windows serializa la exportación desde Compudata; después, el proceso
+libera el escritorio, verifica el Excel y lo encola para enviarlo por HTTPS. La extracción requiere
+la sesión de Windows iniciada y desbloqueada. Si falla el inicio de sesión de Compudata, los tres
+procesos pausan nuevos accesos durante dos horas, sin detener el reenvío de pendientes.
 
-El robot controla teclado y ratón: requiere sesión de Windows iniciada y desbloqueada. La tarea se
-registra pero conviene habilitarla solo en un equipo dedicado.
+Los intervalos y la referencia se leen de `%LOCALAPPDATA%\VGV\extractor\config.json` en cada ejecución.
+Si se modifican los días de la semana, los límites del horario laboral o el intervalo del disparador
+(`run_tick_minutes`), volver a ejecutar el instalador para actualizar las tareas de Windows.
 
 ### Estado local y comandos
 
@@ -100,18 +120,21 @@ registra pero conviene habilitarla solo en un equipo dedicado.
   state.json                 última extracción / envío / importación y último error por reporte
   outbox\<tipo>\<clave>.json.gz   pendientes de envío
   sent\  rejected\  superseded\   archivo de resultados (.result.json), con rotación
-  extractor.lock
+  schedule\<tipo>.json       turno, intentos y última ejecución por reporte
+  locks\<tipo>.lock          exclusión por reporte
+  logs\                      stock.log, pending_sales.log, purchase_orders.log, system.log
 ```
 
 ```powershell
-.\.venv\Scripts\python.exe report_sync.py status                 # estado por reporte
-.\.venv\Scripts\python.exe report_sync.py flush                  # reenviar pendientes
-.\.venv\Scripts\python.exe report_sync.py send --type stock [--file X.xls] [--directory C:\Exporta]
-.\.venv\Scripts\python.exe report_sync.py send --type notas-venta --issued-from 2026-01-01 --issued-to 2026-12-31
+.\status.ps1                                                     # tareas, turnos y pendientes
+.\start_extractor.ps1                                            # menú de operación
+.\.venv\Scripts\python.exe extractor_runner.py flush               # reenviar pendientes, sin extraer
+.\.venv\Scripts\python.exe extractor_runner.py history --limit 30  # consultar resultados
 ```
 
-Un pendiente nuevo de un tipo reemplaza a los anteriores del mismo tipo (se mueven a `superseded\`):
-solo tiene sentido enviar la foto más reciente.
+Un pendiente nuevo de un tipo reemplaza a los anteriores del mismo tipo (se mueven a `superseded\`).
+Los logs registran duración, validación, reintentos y resultado HTTP sin volcar el token ni las filas.
+Cada archivo rota a 1 MB y conserva tres copias anteriores. `system.log` registra la autoprueba.
 
 ## 4. Contrato de la API
 
@@ -197,7 +220,9 @@ Los errores registran la etapa (`extraccion`, `envio`, `importacion`) en `state.
 - **Historial y auditoría** muestra el estado por reporte (extracción, envío, importación, último intento,
   "Al día"/"Desactualizado") y el historial de los últimos 50 envíos.
 - **Inventario**, **Comercial** (NV) y **Abastecimiento** (OC) leen las mismas tablas vía `/api/stock`,
-  `/api/notas-pendientes` y `/api/oc`. Un informe se marca desactualizado con más de 1 hora de antigüedad.
+  `/api/notas-pendientes` y `/api/oc`. El backend publica `freshUntil`: fecha del Excel más 4 h 30 min
+  para stock o 2 h 30 min para NV/OC (intervalo estándar más 30 min de margen). Es edad real,
+  incluso de noche o en fines de semana. Cambiar los intervalos locales no cambia esta política del servidor.
 - Si un usuario sube manualmente un archivo de NV ("Cargar archivo"), ese archivo tiene prioridad sobre
   la base hasta que se pulse "Actualizar" (comportamiento existente).
 

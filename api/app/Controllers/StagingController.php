@@ -7,6 +7,7 @@ use PDO;
 use Vgv\Intranet\Repositories\StagingRepository;
 use Vgv\Intranet\Services\SalesPendingParser;
 use Vgv\Intranet\Support\JsonResponse;
+use Vgv\Intranet\Support\ReportFreshness;
 
 final class StagingController
 {
@@ -58,6 +59,7 @@ final class StagingController
                     'origin'=>$entry['origin'], 'source'=>$entry['source'], 'importId'=>$entry['importId'],
                     'issuedFrom'=>$entry['issuedFrom'], 'issuedTo'=>$entry['issuedTo'],
                     'fileModified'=>$entry['fileModified'], 'readAt'=>$entry['readAt'],
+                    ...ReportFreshness::metadata('notas-venta', $entry['fileModified']),
                     'noteCount'=>count($notes), 'lineCount'=>$lineCount, 'alertCount'=>$alertCount,
                 ],
                 'notes' => $notes,
@@ -128,7 +130,8 @@ final class StagingController
             JsonResponse::send([
                 'meta'=>[
                     'source'=>$entry['source'], 'fileModified'=>$entry['fileModified'], 'readAt'=>$entry['readAt'],
-                    'lineCount'=>count($entry['lines']), 'stale'=>false, 'origin'=>$entry['origin'],
+                    'lineCount'=>count($entry['lines']), 'origin'=>$entry['origin'],
+                    ...ReportFreshness::metadata('ordenes-compra', $entry['fileModified']),
                     'importId'=>$entry['importId'], 'issuedFrom'=>$entry['issuedFrom'], 'issuedTo'=>$entry['issuedTo'],
                 ],
                 'lines'=>$entry['lines'],

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Vgv\Intranet\Repositories;
 
 use PDO;
+use Vgv\Intranet\Support\ReportFreshness;
 
 final class StagingRepository
 {
@@ -72,7 +73,6 @@ final class StagingRepository
         $fileModified = $this->utcIso((string)$record['source_modified_at']);
         $importedAt = $this->utcIso((string)$record['imported_at']);
         $readAt = gmdate('Y-m-d\TH:i:s\Z');
-        $stale = (time() - strtotime($fileModified) >= 60 * 60);
         $sourceFile = basename(str_replace('\\', '/', (string)$record['source_file']));
         return [
             'meta' => [
@@ -86,7 +86,7 @@ final class StagingRepository
                 'itemCount' => count($items),
                 'rowCount' => count($rows),
                 'warehouseCount' => count($warehouses),
-                'stale' => $stale,
+                ...ReportFreshness::metadata('stock', $fileModified),
             ],
             'items' => $items,
         ];

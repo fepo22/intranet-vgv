@@ -1,4 +1,5 @@
 import { getState, canPlanRequest, getCommitmentVsStock, getNoteFollowUp } from "../data/store.js";
+import { isReportStale } from "../data/report-freshness.js";
 import { badge, button, dataTable, metricCard, pageHeading, sectionHeader } from "../components/ui.js";
 import { icon } from "../components/layout.js";
 import { escapeHtml, formatDate } from "../components/ui.js";
@@ -12,8 +13,7 @@ function sourceStatus(label, source, detail) {
   if (source.status === "loading") return `<div class="queue-item"><span class="queue-label"><strong>${label}</strong><small>Cargando…</small></span>${badge("Cargando", "warning")}</div>`;
   if (source.status !== "ok" || !source.meta) return `<div class="queue-item"><span class="queue-label"><strong>${label}</strong><small>${escapeHtml(source.error || "Sin datos")}</small></span>${badge("No disponible", "danger")}</div>`;
   const when = source.meta.fileModified ? new Date(source.meta.fileModified) : null;
-  const hours = when ? (Date.now() - when.getTime()) / 3600000 : Infinity;
-  const fresh = hours <= 1 && !source.meta.stale;
+  const fresh = when && !isReportStale(source.meta);
   return `<div class="queue-item"><span class="queue-label"><strong>${label}</strong><small>${source.meta.importId ? `Carga #${source.meta.importId} · ` : ""}exportado ${when ? escapeHtml(when.toLocaleString("es-CL")) : "—"}${detail ? ` · ${escapeHtml(detail)}` : ""}</small></span>${badge(fresh ? "Al día" : "Desactualizado", fresh ? "positive" : "warning")}</div>`;
 }
 

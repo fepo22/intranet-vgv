@@ -1,4 +1,5 @@
 import { getState } from "../data/store.js";
+import { isReportStale } from "../data/report-freshness.js";
 import { button, dataTable, escapeHtml, notice, pageHeading, sectionHeader } from "../components/ui.js";
 
 const PAGE_SIZE = 100;
@@ -27,7 +28,7 @@ export function renderInventory(filters = {}) {
       stock.status === "loading" ? "Consultando la base de datos…" : stock.error, "warning");
   }
   const meta = stock.meta;
-  const stale = meta.stale || Date.now() - new Date(meta.fileModified).getTime() >= 60 * 60 * 1000;
+  const stale = isReportStale(meta);
   const warehouses = [...new Set(Object.values(stock.items).flatMap((item) => Object.keys(item.stock)))].sort();
   const result = getInventoryPage(stock.items, filters);
   const rows = result.rows.map((row) => `<tr>
@@ -35,10 +36,10 @@ export function renderInventory(filters = {}) {
     ${warehouses.map((name) => `<td>${Object.hasOwn(row.stock, name) ? number(row.stock[name]) : "—"}</td>`).join("")}
   </tr>`);
   return `${heading}
-    ${notice(stale ? "Exportación con más de 1 hora de antigüedad" : "Inventario importado desde Compudata",
+    ${notice(stale ? "Exportación de inventario desactualizada" : "Inventario importado desde Compudata",
       `Informe: ${meta.sourceFile}. Fecha del archivo: ${date(meta.fileModified)}. Importado: ${date(meta.importedAt)}. Consultado: ${date(meta.readAt)}.`,
       stale ? "warning" : "success")}
-    ${notice("Consulta de una copia, no stock en tiempo real", "El frontend revisa la base de datos cada minuto. El extractor de Compudata exporta y envía el inventario de lunes a viernes cada 15 minutos, entre 8:00 y 19:00. Actualizar esta vista no genera un informe nuevo en Compudata. Se conservan las cantidades negativas del origen.")}
+    ${notice("Consulta de una copia, no stock en tiempo real", "Con la programación estándar, el extractor actualiza el inventario cada 4 horas en horario laboral. Actualizar esta vista no genera un informe nuevo en Compudata. Se conservan las cantidades negativas del origen.")}
     <section class="panel">
       ${sectionHeader("Existencias por producto y bodega", `${number(meta.itemCount)} productos · ${meta.warehouseCount} bodegas (${number(meta.rowCount)} registros). Mostrando ${number(result.total)} productos.`)}
       <form class="inventory-filters" data-form="inventory-filter">

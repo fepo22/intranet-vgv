@@ -39,24 +39,36 @@ def report_menu_paths(menu, prefix: tuple[int, ...] = (), command_id: int = REPO
 
 
 class DesktopLease:
-    def __init__(self):
+    def __init__(self, timeout: float = 3600, poll_interval: float = 2):
         self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         self.kernel.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
         self.kernel.CreateMutexW.restype = wintypes.HANDLE
+        self.kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        self.kernel.WaitForSingleObject.restype = wintypes.DWORD
         self.kernel.ReleaseMutex.argtypes = [wintypes.HANDLE]
         self.kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        self.timeout = timeout
+        self.poll_interval = poll_interval
         self.handle = None
 
     def __enter__(self):
         ctypes.set_last_error(0)
-        handle = self.kernel.CreateMutexW(None, True, "Global\\APPTMS.CompudataStockRobot")
+        handle = self.kernel.CreateMutexW(None, False, "Global\\APPTMS.CompudataStockRobot")
         if not handle:
             raise ctypes.WinError(ctypes.get_last_error())
-        if ctypes.get_last_error() == 183:
-            self.kernel.CloseHandle(handle)
-            raise RuntimeError("Ya existe un robot de inventario en este equipo Windows.")
-        self.handle = handle
-        return self
+        deadline = time.monotonic() + self.timeout
+        while True:
+            remaining_ms = max(0, min(int((deadline - time.monotonic()) * 1000), int(self.poll_interval * 1000)))
+            result = self.kernel.WaitForSingleObject(handle, remaining_ms)
+            if result in (0x00000000, 0x00000080):
+                self.handle = handle
+                return self
+            if result != 0x00000102:
+                self.kernel.CloseHandle(handle)
+                raise ctypes.WinError(ctypes.get_last_error())
+            if time.monotonic() >= deadline:
+                self.kernel.CloseHandle(handle)
+                raise TimeoutError("Se agotó el tiempo esperando turno para controlar Compudata.")
 
     def __exit__(self, exc_type, exc_value, traceback):
         if self.handle:

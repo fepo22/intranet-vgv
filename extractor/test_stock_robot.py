@@ -96,31 +96,11 @@ class ReportCycleTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "mas de una"):
             find_completed_export({}, {a: (100, 1), b: (100, 2)}, 20_000_000_000)
 
-    def test_watch_skips_missed_intervals_instead_of_running_back_to_back(self):
-        with (
-            patch("sys.argv", ["stock_robot.py", "--watch", "--allow-desktop-control", "--sink", "local-mysql"]),
-            patch("stock_robot.validate_destination"),
-            patch("stock_robot.export_files"),
-            patch("stock_robot.connect"),
-            patch("compudata_desktop.DesktopLease"),
-            patch("compudata_desktop.CompudataDesktop"),
-            patch("stock_robot.RotatingFileHandler", return_value=unittest.mock.Mock()),
-            patch("stock_robot.logging.basicConfig"),
-            patch("stock_robot.generate_and_import") as run_cycle,
-            patch("stock_robot.generate_and_import_pending") as run_pending,
-            patch("stock_robot.generate_and_import_oc") as run_oc,
-            patch("stock_robot.time.monotonic", side_effect=[0, 1900, 1900, 1900, 1900, 1900]),
-            patch("stock_robot.time.sleep", side_effect=KeyboardInterrupt) as sleep,
-        ):
-            self.assertEqual(main(), 130)
-        run_cycle.assert_called_once()
-        run_pending.assert_called_once_with(
-            run_cycle.call_args.args[0], run_cycle.call_args.args[1], issued_from=date(2026, 1, 1),
-        )
-        run_oc.assert_called_once_with(
-            run_cycle.call_args.args[0], run_cycle.call_args.args[1], issued_from=date(2026, 1, 1),
-        )
-        sleep.assert_called_once_with(800)
+    def test_legacy_watch_mode_is_rejected_in_favor_of_independent_tasks(self):
+        with patch("sys.argv", ["stock_robot.py", "--watch", "--allow-desktop-control"]):
+            with self.assertRaises(SystemExit) as result:
+                main()
+        self.assertEqual(result.exception.code, 2)
 
     def test_oc_report_uses_requested_range_and_imports_with_it(self):
         desktop = MagicMock()
@@ -153,18 +133,18 @@ class ReportCycleTests(unittest.TestCase):
 
 
 class SafetyTests(unittest.TestCase):
-    def test_existing_robot_refuses_lease_and_closes_only_its_new_handle(self):
+    def test_desktop_lease_waits_until_another_robot_releases_the_mutex(self):
         with (
             patch("compudata_desktop.ctypes.WinDLL") as dll,
-            patch("compudata_desktop.ctypes.get_last_error", return_value=183),
         ):
             kernel = dll.return_value
             kernel.CreateMutexW.return_value = 42
-            with self.assertRaisesRegex(RuntimeError, "Ya existe"):
-                with DesktopLease():
-                    self.fail("Una segunda ejecucion no debe adquirir el bloqueo.")
+            kernel.WaitForSingleObject.side_effect = [0x00000102, 0x00000000]
+            with DesktopLease(timeout=5, poll_interval=0.001) as lease:
+                self.assertIsNotNone(lease.handle)
+        self.assertEqual(kernel.WaitForSingleObject.call_count, 2)
+        kernel.ReleaseMutex.assert_called_once_with(42)
         kernel.CloseHandle.assert_called_once_with(42)
-        kernel.ReleaseMutex.assert_not_called()
 
     def test_destinations_outside_local_staging_are_rejected(self):
         with patch.dict("os.environ", {"STAGING_DB_HOST": "remote.example"}):

@@ -1,4 +1,5 @@
 import { getState } from "../data/store.js";
+import { isReportStale } from "../data/report-freshness.js";
 import { badge, button, dataTable, notice, pageHeading, searchBar, sectionHeader, escapeHtml } from "../components/ui.js";
 
 const REPORT_LABELS = { stock: "Inventario", "notas-venta": "Notas de venta pendientes", "ordenes-compra": "Órdenes de compra pendientes" };
@@ -10,7 +11,6 @@ const IMPORT_STATUS = {
   failed: ["Error al importar", "danger"],
   processing: ["En proceso", "warning"]
 };
-const FRESH_MINUTES = 60;
 const when = (value) => value ? new Date(value).toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short" }) : "—";
 const count = (value) => Number.isFinite(value) ? value.toLocaleString("es-CL") : "—";
 const statusBadge = (status) => badge(...(IMPORT_STATUS[status] || [status || "—", "neutral"]));
@@ -21,7 +21,7 @@ const shortText = (value, max = 140) => {
 
 function importSummaryRow(type, summary = {}) {
   const { lastAttempt, lastSuccess, lastImport } = summary;
-  const fresh = lastSuccess?.fileModified && Date.now() - new Date(lastSuccess.fileModified).getTime() < FRESH_MINUTES * 60 * 1000;
+  const fresh = summary.freshUntil && !isReportStale(summary);
   const update = !lastSuccess ? badge("Sin importaciones", "danger") : badge(fresh ? "Al día" : "Desactualizado", fresh ? "positive" : "warning");
   return `<tr>
     <td><span class="table-primary">${escapeHtml(REPORT_LABELS[type] || type)}</span></td>

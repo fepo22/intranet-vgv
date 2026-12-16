@@ -17,13 +17,16 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import sys
 import time
 import uuid
+from contextlib import ExitStack, contextmanager
 from dataclasses import fields, is_dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Callable, Iterator
 
@@ -38,6 +41,7 @@ SCHEMA_VERSION = 1
 STABLE_SECONDS = 10
 KEEP_SENT = 30
 KEEP_PROCESSED = 100
+KEEP_SOURCE_FILES = 5
 
 REPORTS = {
     "stock": {"module": stock_import, "pattern": stock_import.FILE_PATTERN, "dated": False},
@@ -69,6 +73,14 @@ def iso_utc(value: datetime) -> str:
 def file_signature(path: Path) -> str:
     stat = path.stat()
     return f"{path.name}|{stat.st_size}|{stat.st_mtime_ns}"
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def idempotency_key(report_type: str, sha256: str, modified_at: str) -> str:
@@ -135,8 +147,9 @@ def atomic_write(path: Path, data: bytes) -> None:
 class ProcessLock:
     """Bloqueo exclusivo entre procesos (robot, tarea programada y CLI) sobre el directorio de estado."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, timeout: float = 0):
         self.path = path
+        self.timeout = timeout
         self._handle = None
 
     def acquire(self) -> bool:
@@ -172,12 +185,50 @@ class ProcessLock:
             self._handle = None
 
     def __enter__(self) -> "ProcessLock":
-        if not self.acquire():
-            raise RuntimeError("Otro proceso del extractor está en ejecución; se omite este ciclo.")
+        deadline = time.monotonic() + self.timeout
+        while not self.acquire():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise LockBusy(f"Bloqueo ocupado: {self.path.name}.")
+            time.sleep(min(0.05, remaining))
         return self
 
     def __exit__(self, *exc) -> None:
         self.release()
+
+
+class LockBusy(RuntimeError):
+    pass
+
+
+class SafeLogFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return re.sub(r"vgvx_[a-f0-9]{12}\.[A-Za-z0-9_-]{43}", "[TOKEN OCULTO]", super().format(record))
+
+
+@contextmanager
+def operation_log(path: Path | None, operation: str) -> Iterator[None]:
+    if path is None:
+        yield
+        return
+    handler = RotatingFileHandler(path, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
+    handler.setFormatter(SafeLogFormatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    logger = logging.getLogger()
+    previous_level = logger.level
+    logger.setLevel(logging.INFO)
+    logger.addHandler(handler)
+    start = time.monotonic()
+    LOG.info("Inicio: %s", operation)
+    try:
+        yield
+    except (OSError, RuntimeError, ValueError) as error:
+        LOG.error("%s: %s", operation, error)
+        raise
+    finally:
+        LOG.info("Fin: %s | duración=%.2f s", operation, time.monotonic() - start)
+        logger.removeHandler(handler)
+        logger.setLevel(previous_level)
+        handler.close()
 
 
 class SyncState:
@@ -205,11 +256,14 @@ class SyncState:
         atomic_write(self.path, json.dumps(self.data, ensure_ascii=False, indent=2).encode("utf-8"))
 
     def report(self, report_type: str) -> dict:
+        self.data = self._load()
         return self.data.setdefault("reports", {}).setdefault(report_type, {})
 
     def record(self, report_type: str, key: str, value: dict | None) -> None:
-        self.report(report_type)[key] = value
-        self.save()
+        with ProcessLock(self.path.with_name("state.lock"), timeout=5):
+            self.data = self._load()
+            self.data.setdefault("reports", {}).setdefault(report_type, {})[key] = value
+            self.save()
 
     def error(self, report_type: str, stage: str, message: str) -> None:
         self.record(report_type, "last_error", {"at": iso_utc(utc_now()), "stage": stage, "message": message[:1000]})
@@ -218,22 +272,31 @@ class SyncState:
         return signature in self.report(report_type).get("processed", {})
 
     def mark_processed(self, report_type: str, signature: str, key: str) -> None:
-        processed = self.report(report_type).setdefault("processed", {})
-        processed[signature] = key
-        while len(processed) > KEEP_PROCESSED:
-            processed.pop(next(iter(processed)))
-        self.save()
+        with ProcessLock(self.path.with_name("state.lock"), timeout=5):
+            self.data = self._load()
+            processed = self.data.setdefault("reports", {}).setdefault(report_type, {}).setdefault("processed", {})
+            processed[signature] = key
+            while len(processed) > KEEP_PROCESSED:
+                processed.pop(next(iter(processed)))
+            self.save()
 
 
 class Outbox:
-    def __init__(self, state_dir: Path | None = None):
+    def __init__(self, state_dir: Path | None = None, directories: dict[str, Path] | None = None):
         self.root = Path(state_dir or default_state_dir())
+        self.directories = {key: Path(value) for key, value in (directories or {}).items()}
         self.state = SyncState(self.root / "state.json")
 
-    def lock(self) -> ProcessLock:
+    def lock(self, report_type: str | None = None) -> ProcessLock:
+        if report_type is not None:
+            if report_type not in REPORTS:
+                raise ValueError(f"Tipo de reporte desconocido: {report_type}")
+            return ProcessLock(self.root / "locks" / f"{report_type}.lock")
         return ProcessLock(self.root / "extractor.lock")
-
     def _folder(self, kind: str, report_type: str) -> Path:
+        configured = self.directories.get(kind)
+        if configured is not None:
+            return configured / report_type
         return self.root / kind / report_type
 
     def pending(self, report_type: str) -> list[Path]:
@@ -271,12 +334,19 @@ class Outbox:
             old.with_name(old.name.replace(".json.gz", ".result.json")).unlink(missing_ok=True)
         return target
 
-    def flush(self, client_factory: Callable[[], VgvApiClient]) -> dict[str, str]:
+    def flush(
+        self,
+        client_factory: Callable[[], VgvApiClient],
+        report_type: str | None = None,
+    ) -> dict[str, str]:
         """Envía el pendiente más reciente de cada tipo. Nunca lanza errores de red/API."""
         results: dict[str, str] = {}
         client: VgvApiClient | None = None
-        for report_type in REPORTS:
-            items = self.pending(report_type)
+        report_types = (report_type,) if report_type else tuple(REPORTS)
+        for current_type in report_types:
+            if current_type not in REPORTS:
+                raise ValueError(f"Tipo de reporte desconocido: {current_type}")
+            items = self.pending(current_type)
             if not items:
                 continue
             item = items[-1]
@@ -284,32 +354,35 @@ class Outbox:
             try:
                 if client is None:
                     client = client_factory()
-                result = client.send_report(report_type, item.read_bytes(), key)
+                result = client.send_report(current_type, item.read_bytes(), key)
             except ApiAuthError as error:
-                LOG.error("Envío %s detenido: %s", report_type, error)
-                self.state.error(report_type, "envio", str(error))
-                results[report_type] = "auth_error"
+                LOG.error("Envío %s detenido: %s", current_type, error)
+                self.state.error(current_type, "envio", str(error))
+                results[current_type] = "auth_error"
                 break
             except ApiRejected as error:
-                LOG.error("La API rechazó %s (%s): %s", report_type, item.name, error)
-                self._record_delivery(report_type, key, error.body, error.status)
-                self.state.error(report_type, "importacion", _rejection_message(error))
-                self._move(item, "rejected", report_type, {"status": error.status, "response": error.body})
-                results[report_type] = "rejected"
+                LOG.error(
+                    "La API rechazó %s (%s) | HTTP=%s recibidos=%s rechazados=%s: %s",
+                    current_type, item.name, error.status, error.body.get("received"), error.body.get("rejected"), error,
+                )
+                self._record_delivery(current_type, key, error.body, error.status)
+                self.state.error(current_type, "importacion", _rejection_message(error))
+                self._move(item, "rejected", current_type, {"status": error.status, "response": error.body})
+                results[current_type] = "rejected"
                 continue
             except ApiUnavailable as error:
-                LOG.warning("%s queda pendiente de envío: %s", report_type, error)
-                self.state.error(report_type, "envio", str(error))
-                results[report_type] = "pending"
+                LOG.warning("%s queda pendiente de envío: %s", current_type, error)
+                self.state.error(current_type, "envio", str(error))
+                results[current_type] = "pending"
                 continue
             except (ApiError, OSError, ValueError) as error:
-                LOG.error("%s queda pendiente de envío: %s", report_type, error)
-                self.state.error(report_type, "envio", str(error))
-                results[report_type] = "pending"
+                LOG.error("%s queda pendiente de envío: %s", current_type, error)
+                self.state.error(current_type, "envio", str(error))
+                results[current_type] = "pending"
                 continue
             body = result.body
-            self._record_delivery(report_type, key, body, result.status)
-            self.state.record(report_type, "last_import_success", {
+            self._record_delivery(current_type, key, body, result.status)
+            self.state.record(current_type, "last_import_success", {
                 "at": iso_utc(utc_now()),
                 "import_id": body.get("import_id"),
                 "status": body.get("status"),
@@ -320,20 +393,28 @@ class Outbox:
                 "rejected": body.get("rejected"),
                 "duplicate": body.get("duplicate"),
             })
-            self.state.record(report_type, "last_error", None)
-            self._move(item, "sent", report_type, {"status": result.status, "response": body})
+            self.state.record(current_type, "last_error", None)
+            self._move(item, "sent", current_type, {"status": result.status, "response": body})
             LOG.info(
-                "Importado en API %s | import_id=%s | estado=%s | recibidos=%s insertados=%s actualizados=%s eliminados=%s",
-                report_type, body.get("import_id"), body.get("status"), body.get("received"),
-                body.get("inserted"), body.get("updated"), body.get("removed"),
+                "API %s | HTTP=%s import_id=%s estado=%s recibidos=%s insertados=%s actualizados=%s eliminados=%s rechazados=%s",
+                current_type, result.status, body.get("import_id"), body.get("status"), body.get("received"),
+                body.get("inserted"), body.get("updated"), body.get("removed"), body.get("rejected"),
             )
-            results[report_type] = str(body.get("status"))
+            results[current_type] = str(body.get("status"))
         return results
 
     def _record_delivery(self, report_type: str, key: str, body: dict, status: int | None) -> None:
         self.state.record(report_type, "last_send_success", {
             "at": iso_utc(utc_now()), "idempotency_key": key, "http_status": status, "import_id": body.get("import_id"),
         })
+
+
+@contextmanager
+def locked_reports(outbox: Outbox, report_types: tuple[str, ...] = tuple(REPORTS)) -> Iterator[None]:
+    with ExitStack() as stack:
+        for report_type in report_types:
+            stack.enter_context(outbox.lock(report_type))
+        yield
 
 
 def _rejection_message(error: ApiRejected) -> str:
@@ -350,9 +431,12 @@ def process_export(
     *,
     issued_range: tuple[date, date] | None = None,
     reader: Callable[[Path], object] | None = None,
+    expected_signature: str | None = None,
 ) -> Path | None:
     """Valida un XLS completo y lo deja en el outbox. Devuelve None si ya se procesó."""
     signature = file_signature(path)
+    if expected_signature is not None and signature != expected_signature:
+        raise ValueError("El Excel cambió después de la confirmación de Compudata; no se enviará.")
     if outbox.state.is_processed(report_type, signature):
         LOG.info("%s ya fue procesado (%s); no se duplica el envío.", path.name, report_type)
         return None
@@ -365,6 +449,23 @@ def process_export(
         raise
     if file_signature(path) != signature:
         raise ValueError("El archivo cambió durante el procesamiento; se reintentará en el próximo ciclo.")
+    processing_file = None
+    if "processing" in outbox.directories:
+        folder = outbox._folder("processing", report_type)
+        folder.mkdir(parents=True, exist_ok=True)
+        processing_file = folder / f"{payload['source']['sha256'][:16]}_{path.name}"
+        temporary = processing_file.with_name(processing_file.name + ".tmp")
+        try:
+            shutil.copy2(path, temporary)
+            if file_sha256(temporary) != payload["source"]["sha256"]:
+                raise ValueError("La copia de trabajo del Excel no coincide con el archivo validado.")
+            os.replace(temporary, processing_file)
+        finally:
+            temporary.unlink(missing_ok=True)
+        archived = sorted(folder.iterdir(), key=lambda item: item.stat().st_mtime_ns)
+        for old in archived[:-KEEP_SOURCE_FILES]:
+            if old.is_file():
+                old.unlink()
     item = outbox.enqueue(report_type, payload)
     outbox.state.record(report_type, "last_extraction_success", {
         "at": iso_utc(utc_now()),
@@ -375,6 +476,7 @@ def process_export(
         "issued_from": payload.get("issued_from"),
         "issued_to": payload.get("issued_to"),
         "idempotency_key": item.name[: -len(".json.gz")],
+        "processing_file": str(processing_file) if processing_file else None,
     })
     outbox.state.mark_processed(report_type, signature, item.name[: -len(".json.gz")])
     LOG.info("Extracción validada %s | archivo=%s | filas=%d | pendiente de envío", report_type, path.name, payload["row_count"])
@@ -458,14 +560,14 @@ def main(argv: list[str] | None = None) -> int:
             print(line)
         return 0
     try:
-        with outbox.lock():
+        with locked_reports(outbox, (args.type,) if args.command == "send" else tuple(REPORTS)):
             if args.command == "send":
                 if (args.issued_from is None) != (args.issued_to is None):
                     parser.error("--issued-from e --issued-to deben indicarse juntos.")
                 path = args.file or latest_stable_export(args.directory, REPORTS[args.type]["pattern"])
                 issued = (args.issued_from, args.issued_to) if args.issued_from else None
                 process_export(outbox, args.type, path, issued_range=issued)
-            results = outbox.flush(VgvApiClient)
+            results = outbox.flush(VgvApiClient, args.type if args.command == "send" else None)
     except (RuntimeError, OSError, ValueError) as error:
         LOG.error("%s", error)
         return 1

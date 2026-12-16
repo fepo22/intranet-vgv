@@ -2,16 +2,19 @@ import argparse
 import logging
 import os
 import time
-from datetime import date
+from contextlib import ExitStack
+from datetime import date, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Any, Callable, Protocol
 
 import pymysql
 
 import oc_import
 import pending_import
 import report_sync
+from extractor_schedule import ReportScheduleState, current_slot
+from compudata_login import LoginError
 from stock_import import FILE_PATTERN, connect, run_once
 
 
@@ -89,7 +92,7 @@ def export_and_import(
         if path is not None and current.get(path) == previous.get(path):
             desktop.acknowledge_export(path)
             importer(path)
-            LOG.info("Exportacion confirmada y procesada: %s", path.name)
+            LOG.info("Exportacion confirmada: %s", path.name)
             return path
         previous = current
         sleep(1)
@@ -187,41 +190,173 @@ def run_api_cycle(
     pending_from: date,
     oc_from: date,
     interval: float = INTERVAL_SECONDS,
-    client_factory: Callable[[], object] | None = None,
+    client_factory: Callable[[], report_sync.VgvApiClient] | None = None,
 ) -> dict[str, str]:
     """Un ciclo del modo API: reenviar pendientes, extraer solo lo necesario y enviar."""
     client_factory = client_factory or report_sync.VgvApiClient
-    with outbox.lock():
+    with report_sync.locked_reports(outbox, reports):
         outbox.flush(client_factory)
-        desktop: ReportDesktop | None = None
         failures: list[str] = []
-        for report_type in reports:
-            try:
-                if outbox.has_fresh_pending(report_type, interval):
-                    LOG.info("%s: hay un reporte reciente pendiente de envio; no se repite la extraccion.", report_type)
-                    continue
-                recovered = report_sync.recoverable_export(outbox, report_type, interval)
-                if recovered is not None:
-                    LOG.info("%s: se reutiliza la exportacion %s no enviada.", report_type, recovered[0].name)
-                    report_sync.process_export(outbox, report_type, recovered[0], issued_range=recovered[1])
-                    continue
-                if desktop is None:
-                    desktop = desktop_factory()
-                importer = api_importer(outbox, report_type)
-                if report_type == "stock":
-                    generate_and_import(desktop, directory, importer=importer)
-                elif report_type == "notas-venta":
-                    generate_and_import_pending(desktop, directory, issued_from=pending_from, importer=importer)
-                else:
-                    generate_and_import_oc(desktop, directory, issued_from=oc_from, importer=importer)
-            except (OSError, ValueError, TimeoutError) as error:
-                LOG.error("%s: extraccion fallida; se conserva la carga anterior: %s", report_type, error)
-                outbox.state.error(report_type, "extraccion", str(error))
-                failures.append(report_type)
-        results = outbox.flush(client_factory)
+        with ExitStack() as stack:
+            desktop: ReportDesktop | None = None
+            for report_type in reports:
+                try:
+                    if outbox.has_fresh_pending(report_type, interval):
+                        LOG.info("%s: hay un reporte reciente pendiente de envio; no se repite la extraccion.", report_type)
+                        continue
+                    recovered = report_sync.recoverable_export(outbox, report_type, interval)
+                    if recovered is not None:
+                        LOG.info("%s: se reutiliza la exportacion %s no enviada.", report_type, recovered[0].name)
+                        report_sync.process_export(outbox, report_type, recovered[0], issued_range=recovered[1])
+                        continue
+                    if desktop is None:
+                        from compudata_desktop import DesktopLease
+
+                        stack.enter_context(DesktopLease())
+                        desktop = desktop_factory()
+                    importer = api_importer(outbox, report_type)
+                    if report_type == "stock":
+                        generate_and_import(desktop, directory, importer=importer)
+                    elif report_type == "notas-venta":
+                        generate_and_import_pending(desktop, directory, issued_from=pending_from, importer=importer)
+                    else:
+                        generate_and_import_oc(desktop, directory, issued_from=oc_from, importer=importer)
+                except (OSError, ValueError, TimeoutError) as error:
+                    LOG.error("%s: extraccion fallida; se conserva la carga anterior: %s", report_type, error)
+                    outbox.state.error(report_type, "extraccion", str(error))
+                    failures.append(report_type)
+            results = outbox.flush(client_factory)
     if failures:
         raise RuntimeError(f"Extraccion incompleta: {', '.join(failures)}.")
     return results
+
+
+def run_api_report(
+    outbox: "report_sync.Outbox",
+    directory: Path,
+    desktop_factory: Callable[[], ReportDesktop],
+    *,
+    report_type: str,
+    pending_from: date,
+    oc_from: date,
+    interval: float,
+    scheduled_slot: datetime | None,
+    schedule_state: ReportScheduleState,
+    schedule_config: dict[str, Any],
+    force: bool = False,
+    client_factory: Callable[[], report_sync.VgvApiClient] | None = None,
+    log_path: Path | None = None,
+) -> dict[str, str]:
+    """Ejecuta un solo tipo de reporte con bloqueo propio y acceso serial al escritorio."""
+    if report_type not in ("stock", "notas-venta", "ordenes-compra"):
+        raise ValueError(f"Tipo de reporte desconocido: {report_type}")
+    client_factory = client_factory or report_sync.VgvApiClient
+    with outbox.lock(report_type), report_sync.operation_log(log_path, f"Ciclo {report_type}"):
+        schedule_state.record_run(datetime.now())
+        results = outbox.flush(client_factory, report_type)
+
+        now = datetime.now()
+        if not force:
+            scheduled_slot = current_slot(schedule_config, report_type, now)
+        if scheduled_slot is None:
+            LOG.info("%s: fuera del horario de extracción.", report_type)
+            return results
+        if not force:
+            # Si se interrumpió el proceso después de guardar el XLS validado, no se vuelve a extraer.
+            if _validated_in_slot(outbox, report_type, scheduled_slot, now):
+                if schedule_state.data.get("last_success_slot") != scheduled_slot.isoformat(timespec="minutes"):
+                    schedule_state.record_success(scheduled_slot, now)
+                    LOG.info("%s: turno recuperado desde el estado de la última extracción validada.", report_type)
+                return results
+            can_attempt, reason = schedule_state.can_attempt(scheduled_slot, now=now, config=schedule_config)
+            if not can_attempt:
+                LOG.info("%s: sin extracción (%s).", report_type, reason)
+                return results
+            if outbox.has_fresh_pending(report_type, interval):
+                LOG.info("%s: envío pendiente reciente; se conserva sin repetir la extracción.", report_type)
+                return results
+
+        try:
+            from compudata_desktop import DesktopLease
+
+            recovered = report_sync.recoverable_export(outbox, report_type, interval)
+            if recovered is None:
+                timeout = schedule_config["schedule"]["desktop_lock_timeout_minutes"] * 60
+                with DesktopLease(timeout=timeout):
+                    now = datetime.now()
+                    if not force:
+                        scheduled_slot = current_slot(schedule_config, report_type, now)
+                        if scheduled_slot is None:
+                            LOG.info("%s: el horario terminó mientras esperaba el escritorio.", report_type)
+                            return results
+                        can_attempt, reason = schedule_state.can_attempt(scheduled_slot, now=now, config=schedule_config)
+                        if not can_attempt:
+                            LOG.info("%s: sin extracción (%s).", report_type, reason)
+                            return results
+                    _check_login_pause(outbox.root)
+                    schedule_state.record_attempt(scheduled_slot, now)
+                    desktop = _scheduled_desktop(outbox.root, desktop_factory)
+
+                    def generated(path: Path, issued_range: tuple[date, date] | None = None) -> None:
+                        report_sync.record_generated(outbox, report_type, path, issued_range)
+
+                    if report_type == "stock":
+                        path = generate_and_import(desktop, directory, importer=generated)
+                        issued = None
+                    elif report_type == "notas-venta":
+                        issued = (pending_from, now.date())
+                        path = generate_and_import_pending(desktop, directory, issued_from=issued[0], today=issued[1], importer=generated)
+                    else:
+                        issued = (oc_from, now.date())
+                        path = generate_and_import_oc(desktop, directory, issued_from=issued[0], today=issued[1], importer=generated)
+            else:
+                schedule_state.record_attempt(scheduled_slot, now)
+                path, issued = recovered
+                LOG.info("%s: se reutiliza la exportación recuperable %s.", report_type, path.name)
+            generated_entry = outbox.state.report(report_type)["last_generated"]
+            report_sync.process_export(
+                outbox, report_type, path, issued_range=issued, expected_signature=generated_entry["signature"],
+            )
+        except (OSError, ValueError, RuntimeError) as error:
+            outbox.state.error(report_type, "extraccion", str(error))
+            raise
+
+        if recovered is None or force or _validated_in_slot(outbox, report_type, scheduled_slot, datetime.now()):
+            schedule_state.record_success(scheduled_slot, datetime.now())
+        results.update(outbox.flush(client_factory, report_type))
+        return results
+
+
+def _validated_in_slot(outbox: report_sync.Outbox, report_type: str, slot: datetime, now: datetime) -> bool:
+    last = outbox.state.report(report_type).get("last_extraction_success")
+    if not last or not last.get("modified_at"):
+        return False
+    modified = datetime.fromisoformat(last["modified_at"].replace("Z", "+00:00")).timestamp()
+    return slot.timestamp() <= modified <= now.timestamp()
+
+
+def login_pause_until(state_dir: Path) -> float:
+    try:
+        return float((state_dir / "compudata-login-until").read_text(encoding="ascii"))
+    except FileNotFoundError:
+        return 0
+
+
+def _check_login_pause(state_dir: Path) -> None:
+    until = login_pause_until(state_dir)
+    if time.time() < until:
+        raise RuntimeError(f"Acceso a Compudata en pausa hasta {datetime.fromtimestamp(until):%Y-%m-%d %H:%M}; revisa la sesión.")
+
+
+def _scheduled_desktop(state_dir: Path, factory: Callable[[], ReportDesktop]) -> ReportDesktop:
+    blocked = state_dir / "compudata-login-until"
+    try:
+        desktop = factory()
+    except LoginError:
+        report_sync.atomic_write(blocked, str(time.time() + 2 * 3600).encode("ascii"))
+        raise RuntimeError("Falló el inicio de sesión de Compudata; nuevos intentos pausados durante 2 horas.") from None
+    blocked.unlink(missing_ok=True)
+    return desktop
 
 
 def main() -> int:
@@ -239,6 +374,8 @@ def main() -> int:
         help="api: enviar a la API VGV por HTTPS (por defecto). local-mysql: modo de prueba con XAMPP local.",
     )
     args = parser.parse_args()
+    if args.watch:
+        parser.error("--watch fue retirado; instala las tareas independientes con install.ps1.")
     if args.only_pending and args.only_oc:
         parser.error("--only-pending y --only-oc son excluyentes.")
     if not args.allow_desktop_control:
@@ -248,7 +385,6 @@ def main() -> int:
     handler = RotatingFileHandler(Path(__file__).with_name("stock_robot.log"), maxBytes=1_000_000, backupCount=3, encoding="utf-8")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=[logging.StreamHandler(), handler])
     from compudata_desktop import CompudataDesktop, DesktopLease
-    from compudata_login import LoginError
 
     reports = tuple(
         name for name, enabled in (
@@ -263,42 +399,27 @@ def main() -> int:
             validate_destination()
         export_files(args.directory)
         outbox = None if local else report_sync.Outbox()
-        with DesktopLease():
-            if local:
+        if local:
+            with DesktopLease():
                 connect().close()
-            scheduled = time.monotonic()
-            while True:
-                try:
-                    LOG.info("Esperando hasta 90 segundos para disponer de 30 segundos sin teclado/raton.")
-                    if local:
-                        desktop = CompudataDesktop(args.compudata_exe)
-                        if "stock" in reports:
-                            generate_and_import(desktop, args.directory)
-                        if "notas-venta" in reports:
-                            generate_and_import_pending(desktop, args.directory, issued_from=args.pending_from)
-                        if "ordenes-compra" in reports:
-                            generate_and_import_oc(desktop, args.directory, issued_from=args.oc_from)
-                    else:
-                        run_api_cycle(
-                            outbox, args.directory, lambda: CompudataDesktop(args.compudata_exe),
-                            reports=reports, pending_from=args.pending_from, oc_from=args.oc_from,
-                        )
-                except LoginError as error:
-                    LOG.error("Robot detenido: %s", error)
-                    return 1
-                except (OSError, ValueError, RuntimeError, pymysql.MySQLError) as error:
-                    LOG.error("Ciclo fallido; el robot no confirma una nueva carga: %s", error)
-                    if not args.watch:
-                        return 1
-                if not args.watch:
-                    return 0
-                scheduled += INTERVAL_SECONDS
-                while scheduled <= time.monotonic():
-                    scheduled += INTERVAL_SECONDS
-                LOG.info("Proximo ciclo en %.0f segundos. No hay ciclos concurrentes.", scheduled - time.monotonic())
-                time.sleep(max(0, scheduled - time.monotonic()))
-    except (OSError, ValueError, RuntimeError) as error:
-        LOG.error("No se pudo iniciar el robot: %s", error)
+                desktop = CompudataDesktop(args.compudata_exe)
+                if "stock" in reports:
+                    generate_and_import(desktop, args.directory)
+                if "notas-venta" in reports:
+                    generate_and_import_pending(desktop, args.directory, issued_from=args.pending_from)
+                if "ordenes-compra" in reports:
+                    generate_and_import_oc(desktop, args.directory, issued_from=args.oc_from)
+        else:
+            run_api_cycle(
+                outbox, args.directory, lambda: CompudataDesktop(args.compudata_exe),
+                reports=reports, pending_from=args.pending_from, oc_from=args.oc_from,
+            )
+        return 0
+    except LoginError as error:
+        LOG.error("Robot detenido: %s", error)
+        return 1
+    except (OSError, ValueError, RuntimeError, pymysql.MySQLError) as error:
+        LOG.error("Ciclo fallido; el robot no confirma una nueva carga: %s", error)
         return 1
     except KeyboardInterrupt:
         LOG.info("Robot detenido por el usuario.")

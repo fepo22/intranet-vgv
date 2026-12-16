@@ -5,6 +5,7 @@ namespace Vgv\Intranet\Repositories;
 
 use PDO;
 use Vgv\Intranet\Services\ReportPayloadValidator;
+use Vgv\Intranet\Support\ReportFreshness;
 
 /**
  * Persistencia de reportes recibidos desde el extractor.
@@ -231,9 +232,11 @@ final class ReportImportRepository
             $lastRow = $last->fetch();
             $okRow = $ok->fetch();
             $importedRow = $imported->fetch();
+            $lastSuccess = $okRow ? self::formatHistory($okRow) : null;
             $result[$type] = [
                 'lastAttempt' => $lastRow ? self::formatHistory($lastRow) : null,
-                'lastSuccess' => $okRow ? self::formatHistory($okRow) : null,
+                'lastSuccess' => $lastSuccess,
+                ...ReportFreshness::metadata($type, $lastSuccess['fileModified'] ?? null),
                 'lastImport' => $importedRow ? self::formatHistory($importedRow) : null,
             ];
         }
