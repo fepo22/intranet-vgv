@@ -1,0 +1,33 @@
+name: Build PHP Dependencies
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: curl, dom, gd, mbstring, pdo_mysql, simplexml, xml, xmlreader, xmlwriter, zip
+          tools: composer
+
+      - name: Instalar dependencias
+        run: composer update --working-dir=api --no-interaction --prefer-dist --no-dev --optimize-autoloader
+
+      - name: Crear paquete
+        run: |
+          cd api
+          zip -r ../php-dependencies.zip vendor composer.lock
+
+      - name: Guardar paquete
+        uses: actions/upload-artifact@v4
+        with:
+          name: php-dependencies
+          path: php-dependencies.zip
