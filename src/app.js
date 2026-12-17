@@ -576,6 +576,13 @@ function handleAction(button, event) {
       requireRole(["Comercial", "Gerencia"]);
       document.getElementById("sales-notes-file")?.click();
       break;
+    case "upload-stock":
+      document.getElementById("stock-file")?.click();
+      break;
+    case "upload-oc":
+      requireRole(["Abastecimiento", "Gerencia"]);
+      document.getElementById("oc-file")?.click();
+      break;
     case "toggle-sidebar":
       document.body.classList.toggle("nav-open");
       break;
@@ -933,12 +940,20 @@ async function loadSalesNotes(url = "/api/notas-pendientes", options = {}, succe
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || "No se pudieron cargar los pendientes.");
     setSalesNotes(payload.notes, payload.meta);
+    if (payload.import?.status === "duplicate") {
+      showToast("Este archivo ya fue importado. Se muestran los pendientes vigentes de MySQL.");
+      return;
+    }
+    if (payload.import?.status === "imported") {
+      showToast(`Carga guardada en MySQL: ${payload.import.received} filas de notas de venta.`);
+      return;
+    }
     if (successMessage) {
       showToast(successMessage);
       return;
     }
   } catch (error) {
-    setSalesSourceError(error.message === "Failed to fetch" ? "No hay conexión con el servicio de Intranet VGV. Inicia el servidor (npm start en /server)." : error.message);
+    setSalesSourceError(error.message === "Failed to fetch" ? "No hay conexión con el servicio de Intranet VGV." : error.message);
   }
   renderApp();
 }
@@ -969,12 +984,35 @@ document.addEventListener("input", (event) => {
   if (event.target.matches?.("[data-avail-qty]")) updateStockAlert(event.target.closest(".validation-line"));
 });
 
-document.addEventListener("change", (event) => {
-  if (event.target.id !== "sales-notes-file" || !event.target.files?.length) return;
-  const body = new FormData();
-  body.append("file", event.target.files[0]);
+document.addEventListener("change", async (event) => {
+  const uploads = {
+    "sales-notes-file": { label: "notas de venta", url: "/api/notas-pendientes/archivo" },
+    "stock-file": { label: "inventario por bodega", url: "/api/stock/archivo", update: (payload) => setStock(payload.items, payload.meta) },
+    "oc-file": { label: "órdenes de compra", url: "/api/oc/archivo", update: (payload) => setOc(payload.lines, payload.meta) },
+  };
+  if (!event.target.files?.length || !Object.hasOwn(uploads, event.target.id)) return;
+  const { label, url, update } = uploads[event.target.id];
+  const file = event.target.files[0];
   event.target.value = "";
-  loadSalesNotes("/api/notas-pendientes/archivo", { method: "POST", body }, "Archivo de pendientes cargado.");
+  if (!window.confirm(`Importa solo el reporte completo de Compudata. Si se valida, reemplazará los datos vigentes de ${label} en MySQL.`)) return;
+  const body = new FormData();
+  body.append("file", file);
+  body.append("modified_at", new Date(file.lastModified).toISOString());
+  if (!update) {
+    await loadSalesNotes(url, { method: "POST", body });
+    return;
+  }
+  try {
+    const response = await apiFetch(url, { method: "POST", body });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || `No se pudo importar el reporte de ${label}.`);
+    update(payload);
+    showToast(payload.import?.status === "duplicate"
+      ? "El archivo ya fue importado. Se muestran los datos vigentes de MySQL."
+      : `Carga de ${label} guardada en MySQL: ${payload.import.received} filas.`);
+  } catch (error) {
+    showToast(error.message === "Failed to fetch" ? "No hay conexión con el servicio de Intranet VGV." : error.message);
+  }
 });
 
 async function loadOc(refresh = false) {

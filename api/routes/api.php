@@ -68,11 +68,16 @@ final class ApiRouter
         }
         if ($path === '/api/notas-pendientes/refrescar' && $method === 'POST') {
             Auth::requireCsrf($db, $admin);
-            (new StagingController())->refreshSales($db, $admin);
+            (new StagingController())->sales($db, $admin);
         }
-        if ($path === '/api/notas-pendientes/archivo' && $method === 'POST') {
+        $manualReports = [
+            '/api/stock/archivo' => 'stock',
+            '/api/notas-pendientes/archivo' => 'notas-venta',
+            '/api/oc/archivo' => 'ordenes-compra',
+        ];
+        if ($method === 'POST' && isset($manualReports[$path])) {
             Auth::requireCsrf($db, $admin);
-            (new StagingController())->uploadSales($db, $admin);
+            (new StagingController())->upload($db, $admin, $manualReports[$path]);
         }
         if ($path === '/api/oc' && $method === 'GET') {
             (new StagingController())->oc($db, $admin);

@@ -297,7 +297,8 @@ export function renderSupplyRequests() {
       ${dataTable(["#", "Proveedor", "Monto comprometido", "% del total"], supplierRows, "No hay materiales pendientes de OC cargados.")}
     </div></details>` : "";
   return `
-    ${pageHeading("Área Abastecimiento · demostración", "Órdenes y solicitudes de abastecimiento", "Revisa referencias estructurales de OC y crea solicitudes independientes con información capturada para la operación.", canCreate ? button("Solicitud manual", "new-supply-request", "primary") : "")}
+    ${pageHeading("Área Abastecimiento · demostración", "Órdenes y solicitudes de abastecimiento", "Revisa referencias estructurales de OC y crea solicitudes independientes con información capturada para la operación.", canCreate ? `<div class="table-actions">${button("Solicitud manual", "new-supply-request", "primary")}
+      ${button("Cargar archivo de OC", "upload-oc", "secondary")}<input type="file" id="oc-file" accept=".csv,.xls,.xlsx" hidden></div>` : "")}
     ${canView
       ? '<div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>Compudata es la fuente oficial</strong><p>El inventario, los pendientes por NV y las OC en tránsito provienen de informes de Compudata importados en MySQL VGV; no son una consulta en tiempo real. Las solicitudes son operaciones de demostración. No se infieren productos, cantidades, destinos ni retiros desde una OC.</p></div></div>'
       : '<div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>Acceso de área</strong><p>Esta vista corresponde a Abastecimiento. Usa la bandeja unificada si el perfil es Logística.</p></div></div>'}

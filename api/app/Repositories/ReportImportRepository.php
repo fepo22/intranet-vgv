@@ -122,7 +122,7 @@ final class ReportImportRepository
      * @param list<list<string>> $rows filas normalizadas en el orden de ReportPayloadValidator::REPORTS[$type]['fields']
      * @return array{status: 'imported'|'duplicate'|'stale', inserted: int, updated: int, unchanged: int, removed: int, data_import_id: ?int, message: ?string}
      */
-    public function import(string $type, int $historyId, array $meta, array $rows): array
+    public function import(string $type, int $historyId, array $meta, array $rows, bool $duplicateByContent = false): array
     {
         $table = self::TABLES[$type];
         $fields = array_keys(ReportPayloadValidator::REPORTS[$type]['fields']);
@@ -138,7 +138,7 @@ final class ReportImportRepository
                 "SELECT id, source_sha256, source_modified_at FROM {$table['imports']} ORDER BY id DESC LIMIT 1 FOR UPDATE"
             )->fetch();
             if ($previous && $previous['source_sha256'] === $meta['source_sha256']
-                && self::sameTimestamp((string)$previous['source_modified_at'], $meta['source_modified_at'])) {
+                && ($duplicateByContent || self::sameTimestamp((string)$previous['source_modified_at'], $meta['source_modified_at']))) {
                 $this->complete($historyId, 'duplicate', $meta, count($rows), 0, 0, 0, (int)$previous['id'], 'Archivo ya importado; no se duplicaron registros.');
                 $this->db->commit();
                 return ['status' => 'duplicate', 'inserted' => 0, 'updated' => 0, 'unchanged' => count($rows), 'removed' => 0, 'data_import_id' => (int)$previous['id'], 'message' => null];

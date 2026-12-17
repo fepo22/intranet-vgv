@@ -58,7 +58,7 @@ function renderImports(imports) {
       ${dataTable(["Reporte", "Última extracción", "Último envío recibido", "Última importación con cambios", "Último intento", "Actualización"], summaryRows)}
     </section>
     <section class="panel">
-      ${sectionHeader("Historial de importaciones", `Últimos ${historyRows.length} envíos del extractor. Consultado: ${when(imports.readAt)}.`, searchBar("Buscar reporte, archivo, resultado o error"))}
+      ${sectionHeader("Historial de importaciones", `Últimas ${historyRows.length} cargas manuales o del extractor. Consultado: ${when(imports.readAt)}.`, searchBar("Buscar reporte, archivo, resultado o error"))}
       ${dataTable(["Recepción", "Reporte", "Archivo", "Extracción", "Recibidos", "Insertados", "Actualizados", "Eliminados", "Rechazados", "Resultado", "Mensaje", "Identificador"], historyRows, "Aún no hay importaciones registradas.")}
     </section>`;
 }

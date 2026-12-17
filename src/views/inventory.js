@@ -22,7 +22,8 @@ export function getInventoryPage(items, { query = "", warehouse = "", page = 1 }
 export function renderInventory(filters = {}) {
   const stock = getState().stock;
   const heading = pageHeading("Inventario · Compudata", "Inventario por bodega", "Consulta del último informe importado en MySQL VGV. No reserva ni descuenta existencias.",
-    button("Actualizar", "refresh-stock", "primary"));
+    `<div class="table-actions">${button("Actualizar", "refresh-stock", "primary")}
+      ${button("Cargar archivo", "upload-stock", "secondary")}<input type="file" id="stock-file" accept=".csv,.xls,.xlsx" hidden></div>`);
   if (stock.status !== "ok") {
     return heading + notice(stock.status === "loading" ? "Cargando inventario" : "Inventario no disponible",
       stock.status === "loading" ? "Consultando la base de datos…" : stock.error, "warning");

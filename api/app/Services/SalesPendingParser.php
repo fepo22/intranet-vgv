@@ -3,9 +3,32 @@ declare(strict_types=1);
 
 namespace Vgv\Intranet\Services;
 
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Shared\Date;
+
 final class SalesPendingParser
 {
     private const MONTHS = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+    private const MAX_CELLS = 200000;
+    private const HEADERS = [
+        'N° NOTA' => 'sale_note', 'FECHAEMI' => 'issued_on', 'CODIGO' => 'product_code',
+        'ARTICULO' => 'product_name', 'CANTIDAD' => 'quantity', 'UMED' => 'unit',
+        'CAN ENTREGADA' => 'delivered', 'CAN PENDIENTE' => 'pending', 'PVENTA' => 'unit_price',
+        'MTO PENDTE' => 'pending_amount', 'RAZON SOCIAL' => 'customer_name', 'RUT' => 'customer_rut',
+        'COD OBRA' => 'project_code', 'NOMBRE OBRA' => 'project_name', 'VENDEDOR' => 'seller_code',
+        '#ORD COMPRA' => 'purchase_order', 'BODEGA' => 'warehouse', 'FECHA ENTREGA' => 'delivery_text',
+    ];
+    private const DECIMALS = ['quantity', 'delivered', 'pending', 'unit_price', 'pending_amount'];
+    private const STOCK_HEADERS = [
+        'BODEGA' => 'warehouse', 'CODIGO' => 'product_code', 'ARTICULO' => 'product_name',
+        'STOCK' => 'quantity', 'UMED' => 'unit',
+    ];
+    private const OC_HEADERS = [
+        'Nº ORDEN' => 'purchase_order', 'CODIGO' => 'product_code', 'ARTICULO' => 'product_name',
+        'UM.' => 'unit', 'CAN PEDIDA' => 'ordered', 'CAN RECIBIDA' => 'received',
+        'CAN SALDO' => 'pending', 'SUBTOTAL' => 'subtotal', 'PROVEEDOR' => 'supplier',
+        'TELEFONO' => 'phone', 'CONTACTO' => 'contact', 'FECHA EMI' => 'issued_on',
+    ];
 
     public static function fromRows(array $record, array $rows): array
     {
@@ -91,87 +114,151 @@ final class SalesPendingParser
         ];
     }
 
-    public static function parseWorkbook(string $path): array
+    /** @return list<array<string, string>> */
+    public static function parseWorkbook(string $path, string $extension, string $type = 'notas-venta'): array
     {
-        $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        $maxCells = $type === 'stock' ? 350000 : self::MAX_CELLS;
         if ($extension === 'csv') {
+            $handle = fopen($path, 'rb');
+            if ($handle === false) throw new \RuntimeException('No se pudo leer el archivo temporal.');
             $rows = [];
-            if (($handle = fopen($path, 'rb')) !== false) {
-                while (($row = fgetcsv($handle, 0, ';')) !== false) $rows[] = $row;
+            $cells = 0;
+            try {
+                while (($row = fgetcsv($handle, null, ';', '"', '')) !== false) {
+                    $cells += count($row);
+                    if ($cells > $maxCells) self::tooLarge();
+                    $rows[] = $row;
+                }
+                if (!feof($handle)) throw new \RuntimeException('No se pudo leer el CSV completo.');
+            } finally {
                 fclose($handle);
             }
-            return self::buildFromMatrix($rows);
+            return self::parseMatrix($rows, $type);
         }
-        if (class_exists('\\PhpOffice\\PhpSpreadsheet\\IOFactory')) {
-            $sheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path)->getActiveSheet();
-            return self::buildFromMatrix($sheet->toArray(null, true, true, false));
+        if (!in_array($extension, ['xls', 'xlsx'], true)) {
+            throw new \InvalidArgumentException('Formato no soportado. Usa CSV, XLS o XLSX.');
         }
-        throw new \RuntimeException('No se pudo leer el archivo. Instala las dependencias PHP de Composer.');
+        if ($extension === 'xls') {
+            $signature = file_get_contents($path, false, null, 0, 8);
+            if ($signature === false) throw new \RuntimeException('No se pudo leer el archivo temporal.');
+            if ($signature !== "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1") {
+                throw new \InvalidArgumentException('Este XLS no tiene el formato de Excel compatible con el servidor. Ábrelo en Excel, guárdalo como XLSX y vuelve a cargarlo.');
+            }
+        }
+        if (!class_exists(IOFactory::class) || ($extension === 'xlsx' && !class_exists(\ZipArchive::class))) {
+            throw new \RuntimeException('Faltan las dependencias PHP para leer Excel.');
+        }
+        if ($extension === 'xlsx') self::checkZipSize($path);
+        $reader = IOFactory::createReader($extension === 'xls' ? 'Xls' : 'Xlsx');
+        $info = $reader->listWorksheetInfo($path)[0] ?? null;
+        if ($info === null) throw new \InvalidArgumentException('El archivo Excel no contiene hojas.');
+        if ($info['totalRows'] * $info['totalColumns'] > $maxCells) self::tooLarge();
+
+        $reader->setReadDataOnly(true)->setReadEmptyCells(false)->setLoadSheetsOnly($info['worksheetName']);
+        $workbook = $reader->load($path);
+        try {
+            return self::parseMatrix($workbook->getSheet(0)->toArray(null, false, false), $type);
+        } finally {
+            $workbook->disconnectWorksheets();
+        }
     }
 
-    public static function buildFromMatrix(array $allRows): array
+    private static function checkZipSize(string $path): void
     {
-        $notes = [];
-        $col = ['nv'=>0,'issue'=>1,'code'=>2,'product'=>3,'ordered'=>4,'unit'=>5,'delivered'=>6,'pending'=>7,'price'=>8,'amount'=>9,'client'=>10,'rut'=>11,'siteCode'=>12,'site'=>13,'seller'=>14,'po'=>15,'warehouse'=>16,'delivery'=>17];
-        $grouped = [];
-        foreach ($allRows as $row) {
-            $nv = trim((string)($row[$col['nv']] ?? ''));
-            $code = trim((string)($row[$col['code']] ?? ''));
-            if (!preg_match('/^\d+$/', $nv) || $code === '') continue;
-            $client = trim((string)($row[$col['client']] ?? ''));
-            $rut = trim((string)($row[$col['rut']] ?? ''));
-            if (preg_match('/^\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]$/', $client) && !preg_match('/^\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]$/', $rut)) {
-                [$client, $rut] = [$rut, $client];
-            }
-            $row['_client'] = $client;
-            $row['_rut'] = $rut;
-            $grouped[$nv][] = $row;
+        $zip = new \ZipArchive();
+        if ($zip->open($path, \ZipArchive::RDONLY) !== true) {
+            throw new \InvalidArgumentException('El archivo XLSX no es válido.');
         }
-        if (!$grouped) throw new \RuntimeException('El archivo no contiene filas de artículos pendientes con el formato esperado.');
-        foreach ($grouped as $nv => $group) {
-            $first = $group[0];
-            $issueDate = self::toIso((string)($first[$col['issue']] ?? ''));
-            $merged = [];
-            foreach ($group as $row) {
-                $code = trim((string)($row[$col['code']] ?? ''));
-                $num = static fn($value) => is_numeric(str_replace(',', '.', (string)$value)) ? (float)str_replace(',', '.', (string)$value) : 0.0;
-                if (!isset($merged[$code])) {
-                    $merged[$code] = [
-                        'code'=>$code, 'product'=>trim((string)($row[$col['product']] ?? '')), 'unit'=>trim((string)($row[$col['unit']] ?? '')),
-                        'orderedQty'=>$num($row[$col['ordered']] ?? 0), 'deliveredQty'=>$num($row[$col['delivered']] ?? 0),
-                        'noteQty'=>$num($row[$col['pending']] ?? 0), 'price'=>$num($row[$col['price']] ?? 0),
-                        'pendingAmount'=>$num($row[$col['amount']] ?? 0), 'warehouse'=>trim((string)($row[$col['warehouse']] ?? '')),
-                        'deliveryDate'=>self::toIso((string)($row[$col['delivery']] ?? '')), 'rawDelivery'=>trim((string)($row[$col['delivery']] ?? '')), 'repeats'=>1,
-                    ];
-                } else {
-                    $merged[$code]['repeats']++;
-                    $merged[$code]['orderedQty'] += $num($row[$col['ordered']] ?? 0);
-                    $merged[$code]['deliveredQty'] += $num($row[$col['delivered']] ?? 0);
-                    $merged[$code]['noteQty'] += $num($row[$col['pending']] ?? 0);
-                    $merged[$code]['pendingAmount'] += $num($row[$col['amount']] ?? 0);
+        try {
+            $bytes = 0;
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $entry = $zip->statIndex($i);
+                if ($entry === false) throw new \InvalidArgumentException('El archivo XLSX no es válido.');
+                $bytes += $entry['size'];
+                if ($bytes > 64 * 1024 * 1024) self::tooLarge();
+            }
+        } finally {
+            $zip->close();
+        }
+    }
+
+    private static function tooLarge(): never
+    {
+        throw new \InvalidArgumentException('El contenido del archivo supera el límite de procesamiento.');
+    }
+
+    /** @return list<array<string, string>> */
+    public static function parseMatrix(array $matrix, string $type = 'notas-venta'): array
+    {
+        $fields = match ($type) {
+            'stock' => self::STOCK_HEADERS,
+            'ordenes-compra' => self::OC_HEADERS,
+            'notas-venta' => self::HEADERS,
+        };
+        $decimals = $type === 'ordenes-compra' ? ['ordered', 'received', 'pending', 'subtotal'] : self::DECIMALS;
+        $columns = [];
+        $rows = [];
+        foreach ($matrix as $index => $cells) {
+            $values = array_map(static fn($cell): string => trim((string)$cell), $cells);
+            if (!$columns) {
+                if ($index >= 10) break;
+                $headers = array_map(static fn(string $cell): string => mb_strtoupper($cell, 'UTF-8'), $values);
+                $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', $headers[0] ?? '');
+                if ($type === 'ordenes-compra') {
+                    $headers = array_map(static fn(string $header): string => $header === 'N° ORDEN' ? 'Nº ORDEN' : $header, $headers);
                 }
+                if (array_diff_key($fields, array_flip($headers))) continue;
+                foreach (array_count_values($headers) as $header => $count) {
+                    if ($count > 1 && isset($fields[$header])) {
+                        throw new \InvalidArgumentException('El informe contiene encabezados obligatorios duplicados.');
+                    }
+                }
+                $columns = array_flip($headers);
+                if ($type === 'ordenes-compra') {
+                    $next = $columns['FECHA EMI'] + 1;
+                    if (($headers[$next] ?? null) !== '' || ($headers[$next + 1] ?? null) !== '') {
+                        throw new \InvalidArgumentException('El informe de OC debe traer cliente y bodega sin encabezado después de FECHA EMI.');
+                    }
+                    $columns += ['@cliente' => $next, '@bodega' => $next + 1];
+                    $fields += ['@cliente' => 'customer_name', '@bodega' => 'warehouse'];
+                }
+                continue;
             }
-            $lines = [];
-            foreach (array_values($merged) as $index => $line) {
-                $alerts = [];
-                if ($line['deliveredQty'] < 0) $alerts[] = 'Cantidad entregada negativa (' . $line['deliveredQty'] . ')';
-                $calculated = $line['orderedQty'] - $line['deliveredQty'];
-                if ($line['noteQty'] != $calculated) $alerts[] = 'Pendiente informado (' . $line['noteQty'] . ') distinto de cantidad − entregada (' . $calculated . ')';
-                if ($line['repeats'] > 1) $alerts[] = 'Artículo repetido en la NV: ' . $line['repeats'] . ' filas sumadas';
-                if ($line['rawDelivery'] && !$line['deliveryDate']) $alerts[] = 'Fecha de entrega no interpretable (' . $line['rawDelivery'] . ')';
-                if ($line['deliveryDate'] && $issueDate && $line['deliveryDate'] < $issueDate) $alerts[] = 'Fecha de entrega (' . $line['deliveryDate'] . ') anterior a la emisión';
-                unset($line['repeats'], $line['rawDelivery']);
-                $lines[] = array_merge(['id'=>'NVL-'.$nv.'-'.($index+1)], $line, ['alerts'=>$alerts]);
+            if ($values === array_fill(0, count($values), '')) continue;
+            $row = [];
+            foreach ($fields as $header => $field) {
+                $column = $columns[$header];
+                if (!array_key_exists($column, $values)) {
+                    throw new \InvalidArgumentException('Fila ' . ($index + 1) . ': registro incompleto.');
+                }
+                $value = $values[$column];
+                $raw = $cells[$column];
+                if ($field === 'issued_on' || $field === 'delivery_text') {
+                    if ((is_int($raw) || is_float($raw)) && $raw >= 1 && $raw <= 2958465) {
+                        $value = Date::excelToDateTimeObject($raw)->format('Y-m-d');
+                    } elseif (preg_match('/^\d{1,2}[-\/]\d{1,2}[-\/]\d{4}$/D', $value) === 1) {
+                        $value = self::toIso($value);
+                    }
+                } elseif (in_array($field, $decimals, true)) {
+                    if (is_float($raw) && stripos($value, 'e') !== false) {
+                        $fixed = sprintf('%.6F', $raw);
+                        if ((float)$fixed === $raw) $value = $fixed;
+                    }
+                    if (!str_contains($value, '.')) $value = str_replace(',', '.', $value);
+                    if (str_starts_with($value, '+')) $value = substr($value, 1);
+                }
+                $row[$field] = $value;
             }
-            $notes[] = [
-                'id'=>'NV-'.$nv, 'client'=>(string)$first['_client'], 'clientRut'=>(string)$first['_rut'],
-                'sellerCode'=>(int)($first[$col['seller']] ?? 0), 'status'=>'Abierta',
-                'date'=>$issueDate ? self::label($issueDate) : '', 'issueDate'=>$issueDate,
-                'site'=>trim((string)($first[$col['site']] ?? '')), 'siteCode'=>(int)($first[$col['siteCode']] ?? 0),
-                'purchaseOrder'=>trim((string)($first[$col['po']] ?? '')), 'lines'=>$lines,
-            ];
+            $rut = '/^\d{1,2}\.?\d{3}\.?\d{3}-[\dkK]$|^\d{1,9}-[\dkK]$/D';
+            if ($type === 'notas-venta' && preg_match($rut, $row['customer_name']) && !preg_match($rut, $row['customer_rut'])) {
+                [$row['customer_name'], $row['customer_rut']] = [$row['customer_rut'], $row['customer_name']];
+            }
+            $rows[] = $row;
         }
-        return $notes;
+        if (!$columns) {
+            throw new \InvalidArgumentException("No se encontraron las columnas del reporte seleccionado ({$type}).");
+        }
+        return $rows;
     }
 
     private static function toIso(string $value): string
