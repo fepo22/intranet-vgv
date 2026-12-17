@@ -26,6 +26,32 @@ Intranet (https://intranet.vgv.cl): Inventario, Comercial (NV), Abastecimiento (
 Python **nunca** se conecta a MySQL de producción. El modo directo a MySQL local (XAMPP) queda solo
 como opción explícita de desarrollo: `stock_robot.py --sink local-mysql`.
 
+### Carga manual de reportes desde la Intranet
+
+1. Con la sesión administradora activa, elige **Cargar archivo** en **Inventario por bodega** o en
+   **Comercial → Notas de Venta**. Para OC, usa **Abastecimiento → Cargar archivo de OC**.
+2. Selecciona el reporte **completo** que corresponda, exportado de Compudata en XLS, XLSX o
+   CSV UTF-8 separado por `;`. Conserva los encabezados originales y no uses un archivo parcial
+   o filtrado. El límite de subida es 25 MB, sujeto a `upload_max_filesize` y `post_max_size` de PHP.
+   También se rechazan hojas de más de 200.000 celdas (350.000 para inventario) y XLSX de
+   más de 64 MiB sin comprimir.
+   Si el XLS original de Compudata no es compatible con el lector web, ábrelo en Excel y
+   usa **Guardar como → Libro de Excel (.xlsx)**. Renombrar la extensión no convierte el archivo.
+   Para importar inventario en XLSX, configura `memory_limit` de PHP en 256 MB o más.
+3. Confirma la carga. Si se valida, reemplaza **solo** el snapshot vigente del reporte elegido en MySQL.
+   La fecha de modificación que informa el navegador se usa para comprobar la antigüedad y evitar
+   reemplazar un reporte más reciente; por defecto no se admiten archivos de más de 168 horas.
+   Los archivos vacíos, inválidos o duplicados no reemplazan nada.
+4. Comprueba el resultado en **Historial de importaciones**. Puedes recargar la página para
+   verificar que los datos vienen de MySQL. Un archivo cargado con la antigua vista temporal no se
+   migra automáticamente.
+
+Esta ruta requiere la sesión y el CSRF existentes, no un token del extractor. Necesita las tablas de
+las migraciones 002 y 003 en la base de `reportsPdo()` (`STAGING_DB_NAME`, si está configurado; si no,
+`DB_NAME`), y las dependencias de Composer para Excel. Registra el intento en el historial y el
+administrador en auditoría, cuando está habilitada, sin conservar una copia del archivo en el servidor.
+El envío automático del extractor sigue disponible sin cambios.
+
 ## 2. Servidor (una vez por despliegue)
 
 1. Subir `api/` y verificar `api/.env` (ver `api/.env.example`). `STAGING_DB_NAME` vacío = tablas de

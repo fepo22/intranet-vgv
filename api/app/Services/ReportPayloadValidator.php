@@ -77,6 +77,27 @@ final class ReportPayloadValidator
      */
     public static function validate(string $type, mixed $payload, int $now, int $maxRows, int $maxAgeHours): array
     {
+        return self::validateReport($type, $payload, $now, $maxRows, $maxAgeHours, false);
+    }
+
+    public static function validateManualSales(array $source, array $rows, int $now, int $maxRows, int $maxAgeHours): array
+    {
+        return self::validateManual('notas-venta', $source, $rows, $now, $maxRows, $maxAgeHours);
+    }
+
+    public static function validateManual(string $type, array $source, array $rows, int $now, int $maxRows, int $maxAgeHours): array
+    {
+        return self::validateReport($type, [
+            'schema_version' => self::SCHEMA_VERSION,
+            'report_type' => $type,
+            'source' => $source,
+            'row_count' => count($rows),
+            'rows' => $rows,
+        ], $now, $maxRows, $maxAgeHours, true);
+    }
+
+    private static function validateReport(string $type, mixed $payload, int $now, int $maxRows, int $maxAgeHours, bool $manual): array
+    {
         $errors = [];
         $result = ['valid' => false, 'rejected' => 0, 'received' => 0, 'meta' => [], 'rows' => []];
         if (!isset(self::REPORTS[$type])) {
@@ -95,7 +116,7 @@ final class ReportPayloadValidator
         if (($payload['schema_version'] ?? null) !== self::SCHEMA_VERSION) $errors[] = 'schema_version debe ser 1.';
         if (($payload['report_type'] ?? null) !== $type) $errors[] = "report_type debe ser '{$type}' para este endpoint.";
         $extractionId = $payload['extraction_id'] ?? null;
-        if (!is_string($extractionId) || preg_match('/^[A-Za-z0-9_-]{8,64}$/', $extractionId) !== 1) {
+        if (!$manual && (!is_string($extractionId) || preg_match('/^[A-Za-z0-9_-]{8,64}$/', $extractionId) !== 1)) {
             $errors[] = 'extraction_id inválido.';
         }
 
@@ -110,7 +131,7 @@ final class ReportPayloadValidator
             $file = $source['file_name'] ?? null;
             if (!is_string($file) || $file === '' || strlen($file) > 255 || preg_match('/[\\\\\/\x00-\x1F]/', $file) === 1) {
                 $errors[] = 'source.file_name inválido.';
-            } elseif (stripos($file, $definition['file_prefix']) !== 0 || strtolower(pathinfo($file, PATHINFO_EXTENSION)) !== 'xls') {
+            } elseif (!$manual && (stripos($file, $definition['file_prefix']) !== 0 || strtolower(pathinfo($file, PATHINFO_EXTENSION)) !== 'xls')) {
                 $errors[] = "El archivo no corresponde al reporte '{$type}' ({$definition['file_prefix']}*.xls).";
             } else {
                 $meta['source_file'] = $file;
@@ -133,7 +154,9 @@ final class ReportPayloadValidator
             }
         }
         $extracted = self::timestamp($payload['extracted_at'] ?? null);
-        if ($extracted === null) {
+        if ($manual) {
+            $meta['extracted_at'] = null;
+        } elseif ($extracted === null) {
             $errors[] = 'extracted_at debe ser una fecha ISO 8601 con zona horaria.';
         } elseif ($extracted[0] > $now + self::CLOCK_SKEW_SECONDS) {
             $errors[] = 'extracted_at está en el futuro.';
@@ -235,7 +258,8 @@ final class ReportPayloadValidator
                 case 'text':
                     if (!is_string($value)) { $errors[] = "{$name} debe ser texto"; break; }
                     $length = preg_match_all('/./su', $value);
-                    if ($length < $spec[1]) $errors[] = "{$name} vacío";
+                    if ($length === false) $errors[] = "{$name} no contiene texto UTF-8 válido";
+                    elseif ($length < $spec[1]) $errors[] = "{$name} vacío";
                     elseif ($length > $spec[2]) $errors[] = "{$name} excede {$spec[2]} caracteres";
                     elseif (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $value) === 1) $errors[] = "{$name} contiene caracteres de control";
                     break;
@@ -284,6 +308,7 @@ final class ReportPayloadValidator
         } catch (\Exception) {
             return null;
         }
+        if (\DateTimeImmutable::getLastErrors() !== false) return null;
         $utc = $date->setTimezone(new \DateTimeZone('UTC'));
         return [$utc->getTimestamp(), $utc->format('Y-m-d H:i:s.u')];
     }

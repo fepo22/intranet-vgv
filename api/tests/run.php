@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 $root = dirname(__DIR__);
+if (is_file($root . '/vendor/autoload.php')) require_once $root . '/vendor/autoload.php';
 spl_autoload_register(static function(string $class) use ($root): void {
     $prefix = 'Vgv\\Intranet\\';
     if (!str_starts_with($class, $prefix)) return;
@@ -62,9 +63,20 @@ $test('API route state path preserved', fn() => str_contains(file_get_contents($
 $test('API route stock path preserved', fn() => str_contains(file_get_contents($root . '/routes/api.php'), '/api/stock'));
 $test('API route sales path preserved', fn() => str_contains(file_get_contents($root . '/routes/api.php'), '/api/notas-pendientes'));
 $test('API route OC path preserved', fn() => str_contains(file_get_contents($root . '/routes/api.php'), '/api/oc'));
-$test('sales parser rejects incomplete matrix', function() {
-    try { SalesPendingParser::buildFromMatrix([['1','2026-01-01']]); return false; }
-    catch (RuntimeException) { return true; }
+$salesMatrix = [
+    ['Compudata — Artículos pendientes'],
+    ['N° NOTA', 'FECHAEMI', 'CODIGO', 'ARTICULO', 'CANTIDAD', 'UMED', 'CAN ENTREGADA', 'CAN PENDIENTE',
+        'PVENTA', 'MTO PENDTE', 'RAZON SOCIAL', 'RUT', 'COD OBRA', 'NOMBRE OBRA', 'VENDEDOR',
+        '#ORD COMPRA', 'BODEGA', 'FECHA ENTREGA'],
+    ['125001', '01/12/2026', 'A-01', 'Cañería', '3,5', 'UN', '1', '2,5', '100', '250', '12.345.678-K',
+        'Cliente', '', '', '7', 'OC1', 'Bodega', '03/12/2026'],
+];
+$test('manual sales parser rejects wrong headers and does not skip partial rows', function() use ($salesMatrix) {
+    foreach ([[['1','2026-01-01']], [...$salesMatrix, ['125002', '2026-12-01', 'A-02']]] as $matrix) {
+        try { SalesPendingParser::parseMatrix($matrix); return false; }
+        catch (InvalidArgumentException) {}
+    }
+    return true;
 });
 $test('OC parser rejects missing confirmed import', function() {
     try { OcParser::fromRows([], []); return false; }
@@ -72,6 +84,80 @@ $test('OC parser rejects missing confirmed import', function() {
 });
 
 $now = strtotime('2026-12-14T15:00:00Z');
+$manualSource = [
+    'file_name' => 'Pendientes.csv', 'sha256' => str_repeat('c', 64),
+    'modified_at' => '2026-12-14T14:30:00.123Z', 'size_bytes' => 1024,
+];
+$test('manual stock accepts Compudata quantities but rejects repeated warehouse/product pairs', function() use ($manualSource, $now) {
+    $rows = SalesPendingParser::parseMatrix([
+        ['BODEGA', 'CODIGO', 'ARTICULO', 'STOCK', 'UMED'],
+        ['B1', 'A-1', 'Cañería', '12,5', 'UN'],
+    ], 'stock');
+    $result = ReportPayloadValidator::validateManual('stock', $manualSource, $rows, $now, 1000, 168);
+    $duplicate = ReportPayloadValidator::validateManual('stock', $manualSource, [$rows[0], $rows[0]], $now, 1000, 168);
+    return $result['rows'] === [['B1', 'A-1', 'Cañería', 'UN', '12.500000']] && !$duplicate['valid'];
+});
+$test('manual purchase orders use the two unlabelled Compudata columns and require a warehouse', function() use ($manualSource, $now) {
+    $matrix = [
+        ['Nº ORDEN', 'CODIGO', 'ARTICULO', 'UM.', 'CAN PEDIDA', 'CAN RECIBIDA', 'CAN SALDO', 'SUBTOTAL',
+            'PROVEEDOR', 'TELEFONO', 'CONTACTO', 'FECHA EMI', '', ''],
+        ['1234', 'A-1', 'Cañería', 'UN', '10', '2', '8', '800', 'Proveedor', '', '', '01/12/2026', 'Cliente', 'B1'],
+    ];
+    $rows = SalesPendingParser::parseMatrix($matrix, 'ordenes-compra');
+    $result = ReportPayloadValidator::validateManual('ordenes-compra', $manualSource, $rows, $now, 1000, 168);
+    $rows[0]['warehouse'] = '';
+    $incomplete = ReportPayloadValidator::validateManual('ordenes-compra', $manualSource, $rows, $now, 1000, 168);
+    return $result['valid'] && $result['rows'][0][1] === '2026-12-01'
+        && array_slice($result['rows'][0], -2) === ['Cliente', 'B1'] && !$incomplete['valid'];
+});
+$test('manual sales upload reads a semicolon CSV without relying on temp file extension', function() use ($salesMatrix, $manualSource, $now) {
+    $path = tempnam(sys_get_temp_dir(), 'vgv-nv');
+    if ($path === false) return false;
+    try {
+        $csv = "\xEF\xBB\xBF" . implode("\n", array_map(static fn(array $row): string => implode(';', $row), $salesMatrix));
+        if (file_put_contents($path, $csv) !== strlen($csv)) return false;
+        $rows = SalesPendingParser::parseWorkbook($path, 'csv');
+        $result = ReportPayloadValidator::validateManualSales($manualSource, $rows, $now, 1000, 168);
+        return $result['valid'] && $result['meta']['source_file'] === 'Pendientes.csv'
+            && $result['meta']['source_modified_at'] === '2026-12-14 14:30:00.123000'
+            && $result['meta']['extracted_at'] === null
+            && $result['rows'] === [[
+                '125001', '2026-12-01', 'A-01', 'Cañería', 'UN', '3.500000', '1.000000', '2.500000',
+                '100.000000', '250.000000', '12.345.678-K', 'Cliente', '', '', '7', 'OC1', 'Bodega', '2026-12-03',
+            ]];
+    } finally {
+        unlink($path);
+    }
+});
+$test('manual sales rejects the whole snapshot for invalid amounts, empty data or old timestamps', function() use ($salesMatrix, $manualSource, $now) {
+    $rows = SalesPendingParser::parseMatrix($salesMatrix);
+    $invalid = [...$rows, array_replace($rows[0], ['pending' => ''])];
+    $result = ReportPayloadValidator::validateManualSales($manualSource, $invalid, $now, 1000, 168);
+    $old = array_replace($manualSource, ['modified_at' => '2026-11-01T00:00:00Z']);
+    return !$result['valid'] && $result['rejected'] === 1 && $result['rows'] === []
+        && !ReportPayloadValidator::validateManualSales($manualSource, [], $now, 1000, 168)['valid']
+        && !ReportPayloadValidator::validateManualSales($old, $rows, $now, 1000, 168)['valid'];
+});
+if (class_exists(\PhpOffice\PhpSpreadsheet\Spreadsheet::class)) {
+    foreach (class_exists(ZipArchive::class) ? ['Xls', 'Xlsx'] : ['Xls'] as $format) {
+        $test("manual sales reads native {$format} date cells from a temporary upload", function() use ($salesMatrix, $format) {
+            $path = tempnam(sys_get_temp_dir(), 'vgv-nv');
+            if ($path === false) return false;
+            $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+            try {
+                $salesMatrix[2][1] = \PhpOffice\PhpSpreadsheet\Shared\Date::PHPToExcel(strtotime('2026-12-01T00:00:00Z'));
+                $book->getActiveSheet()->fromArray($salesMatrix);
+                \PhpOffice\PhpSpreadsheet\IOFactory::createWriter($book, $format)->save($path);
+                $rows = SalesPendingParser::parseWorkbook($path, strtolower($format));
+                return count($rows) === 1 && $rows[0]['issued_on'] === '2026-12-01'
+                    && $rows[0]['product_code'] === 'A-01' && $rows[0]['pending'] === '2.5';
+            } finally {
+                $book->disconnectWorksheets();
+                unlink($path);
+            }
+        });
+    }
+}
 $stockPayload = static fn(array $override = [], ?array $rows = null): array => array_replace([
     'schema_version' => 1,
     'report_type' => 'stock',
