@@ -51,6 +51,11 @@ $test('initial migration exists', fn() => is_file($root . '/database/migrations/
 $test('initial migration creates state table', fn() => str_contains(file_get_contents($root . '/database/migrations/001_initial.sql'), 'apptms_state'));
 $test('initial migration creates admin table', fn() => str_contains(file_get_contents($root . '/database/migrations/001_initial.sql'), 'apptms_admins'));
 $test('initial migration creates admin role', fn() => str_contains(file_get_contents($root . '/database/migrations/001_initial.sql'), "role VARCHAR(40)"));
+$test('admin creation exposes all role options', function() use ($root) {
+    $text = file_get_contents($root . '/database/create-admin.php');
+    return str_contains($text, "'Logistica'") && str_contains($text, "'Facturacion'")
+        && str_contains($text, "'Conductor'") && str_contains($text, "'Administrativo'");
+});
 $test('initial migration creates session table', fn() => str_contains(file_get_contents($root . '/database/migrations/001_initial.sql'), 'apptms_admin_sessions'));
 $test('initial migration creates audit table', fn() => str_contains(file_get_contents($root . '/database/migrations/001_initial.sql'), 'apptms_audit'));
 $test('env example does not contain credentials', function() use ($root) {

@@ -58,7 +58,7 @@ final class AuthController
         SessionAuth::setCookie($token);
         SessionAuth::setCsrfCookie($csrf);
         AuditLog::record($db, (int)$admin['id'], 'auth.login', ['username' => $username]);
-        $role = in_array((string)($admin['role'] ?? ''), ['Gerencia', 'Comercial', 'Abastecimiento'], true)
+        $role = in_array((string)($admin['role'] ?? ''), SessionAuth::ROLES, true)
             ? (string)$admin['role']
             : 'Gerencia';
         JsonResponse::send([
@@ -82,7 +82,7 @@ final class AuthController
         if (!$csrf || !hash_equals((string)$admin['csrf_token_hash'], hash('sha256', $csrf))) {
             JsonResponse::send(['authenticated' => false]);
         }
-        $role = in_array((string)($admin['role'] ?? ''), ['Gerencia', 'Comercial', 'Abastecimiento'], true)
+        $role = in_array((string)($admin['role'] ?? ''), SessionAuth::ROLES, true)
             ? (string)$admin['role']
             : 'Gerencia';
         JsonResponse::send([

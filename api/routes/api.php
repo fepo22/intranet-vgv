@@ -47,6 +47,7 @@ final class ApiRouter
             $admin = Auth::require($db);
         }
         if ($path === '/api/integraciones/importaciones' && $method === 'GET') {
+            Auth::requireRole($admin, ['Gerencia', 'Administrativo']);
             (new ExtractorController())->history($db);
         }
         if ($path === '/api/estado' && $method === 'GET') {

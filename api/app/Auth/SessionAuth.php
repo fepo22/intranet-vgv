@@ -10,6 +10,15 @@ final class SessionAuth
     public const COOKIE_NAME = 'intranet_vgv_admin_session';
     public const CSRF_COOKIE_NAME = 'intranet_vgv_csrf';
     public const TTL_SECONDS = 28800;
+    public const ROLES = [
+        'Gerencia',
+        'Comercial',
+        'Abastecimiento',
+        'Logistica',
+        'Facturacion',
+        'Conductor',
+        'Administrativo',
+    ];
 
     public static function createToken(): string
     {
