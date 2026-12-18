@@ -10,13 +10,19 @@ while ($true) {
     Write-Host '1. Ejecutar inventario ahora'
     Write-Host '2. Ejecutar notas de venta ahora'
     Write-Host '3. Ejecutar ordenes de compra ahora'
+    Write-Host '7. Ejecutar los tres reportes ahora'
     Write-Host '4. Consultar estado'
     Write-Host '5. Consultar historial'
     Write-Host '6. Reintentar reportes pendientes'
     Write-Host '0. Salir'
     $choice = Read-Host 'Selecciona una opcion'
     if ($choice -eq '0') { break }
-    if ($scripts.ContainsKey($choice)) {
+    if ($choice -eq '7') {
+        & $python (Join-Path $PSScriptRoot 'extractor_runner.py') run --type stock --force
+        & $python (Join-Path $PSScriptRoot 'extractor_runner.py') run --type notas-venta --force
+        & $python (Join-Path $PSScriptRoot 'extractor_runner.py') run --type ordenes-compra --force
+        & $python (Join-Path $PSScriptRoot 'extractor_runner.py') flush
+    } elseif ($scripts.ContainsKey($choice)) {
         $scriptPath = $scripts[$choice].Path
         & $scriptPath -Force
     } elseif ($choice -eq '4') {
