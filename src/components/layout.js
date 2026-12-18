@@ -35,9 +35,11 @@ const defaultNavigation = [
     { id: "gps", label: "GPS futuro", code: "FUTURO", icon: "gps" }
   ] },
   { section: "Comercial", items: [
+    { id: "commercial-dashboard", label: "Dashboard Comercial", code: "DC", icon: "dashboard" },
     { id: "commercial-requests", label: "Solicitudes comerciales", code: "D", icon: "request" }
   ] },
   { section: "Abastecimiento", items: [
+    { id: "supply-dashboard", label: "Dashboard Abastecimiento", code: "DA", icon: "dashboard" },
     { id: "inventory", label: "Inventario por bodega", code: "INV", icon: "guide" },
     { id: "supply-requests", label: "Solicitudes de abastecimiento", code: "AB", icon: "request" }
   ] },
@@ -110,7 +112,12 @@ export function toggleNavGroup(section) {
 }
 
 export function renderShell(route, content, toast = "", adminUsername = "", activeRole = "Gerencia") {
-  const navigation = getNavigation();
+  let navigation = getNavigation();
+  if (activeRole === "Comercial") {
+    navigation = navigation.filter((group) => group.section === "Comercial");
+  } else if (activeRole === "Abastecimiento") {
+    navigation = navigation.filter((group) => group.section === "Abastecimiento");
+  }
   const nav = navigation.map((group) => {
     const hasActive = group.items.some((item) => item.id === route);
     const collapsed = collapsedGroups.has(group.section) && !hasActive;
@@ -155,12 +162,6 @@ export function renderShell(route, content, toast = "", adminUsername = "", acti
           </div>
           <div class="topbar__right">
             <div class="topbar-divider"></div>
-            <label class="role-selector">
-              <span>Perfil</span>
-              <select data-role-selector aria-label="Perfil del dashboard">
-                ${["Gerencia", "Comercial", "Abastecimiento"].map((role) => `<option value="${role}" ${role === activeRole ? "selected" : ""}>${role}</option>`).join("")}
-              </select>
-            </label>
             <div class="user-chip">
               <div class="avatar">AD</div>
               <div class="user-chip__text"><strong>${escapeHtml(adminUsername || "Administrador")}</strong><small>Administrador</small></div>

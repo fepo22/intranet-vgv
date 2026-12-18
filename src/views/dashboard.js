@@ -230,6 +230,14 @@ function managementSummary(state) {
   `;
 }
 
+export function renderCommercialDashboard() {
+  const state = getState();
+  return `
+    ${pageHeading(new Intl.DateTimeFormat("es-CL", { dateStyle: "full" }).format(new Date()).replace(/^./, (c) => c.toUpperCase()), "Dashboard Comercial", "Notas de venta pendientes y solicitudes comerciales.")}
+    ${commercialSummary(state)}
+  `;
+}
+
 function commercialSummary(state) {
   const { salesNotes, requests } = state;
   const commercialRequests = requests.filter((item) => (item.type || "Comercial") === "Comercial");
@@ -291,6 +299,14 @@ function commercialSummary(state) {
         ${dataTable(["Solicitud / NV", "Cliente", "Vendedor", "Estado"], recentRows, "Aún no hay solicitudes comerciales.")}
       </section>
     </section>
+  `;
+}
+
+export function renderSupplyDashboard() {
+  const state = getState();
+  return `
+    ${pageHeading(new Intl.DateTimeFormat("es-CL", { dateStyle: "full" }).format(new Date()).replace(/^./, (c) => c.toUpperCase()), "Dashboard Abastecimiento", "Inventario, OC en tránsito y solicitudes de abastecimiento.")}
+    ${supplySummary(state)}
   `;
 }
 
@@ -377,18 +393,6 @@ function supplySummary(state) {
 
 export function renderDashboard() {
   const state = getState();
-  if (state.activeRole === "Comercial") {
-    return `
-      ${pageHeading(new Intl.DateTimeFormat("es-CL", { dateStyle: "full" }).format(new Date()).replace(/^./, (c) => c.toUpperCase()), "Dashboard Comercial", "Notas de venta pendientes y solicitudes comerciales.")}
-      ${commercialSummary(state)}
-    `;
-  }
-  if (state.activeRole === "Abastecimiento") {
-    return `
-      ${pageHeading(new Intl.DateTimeFormat("es-CL", { dateStyle: "full" }).format(new Date()).replace(/^./, (c) => c.toUpperCase()), "Dashboard Abastecimiento", "Inventario, OC en tránsito y solicitudes de abastecimiento.")}
-      ${supplySummary(state)}
-    `;
-  }
   const commercialPending = state.requests.filter((item) => (item.type || "Comercial") === "Comercial" && !item.planId && item.status !== "Sin disponibilidad").length;
   const supplyPending = state.requests.filter((item) => item.type === "Abastecimiento" && !item.planId).length;
   const pendingPlanning = state.requests.filter((item) => !item.planId).length;

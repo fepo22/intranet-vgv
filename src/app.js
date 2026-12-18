@@ -1,7 +1,7 @@
 import { getState, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp } from "./data/store.js";
 import { renderShell, toggleNavGroup, moveNavItem, resetNavOrder } from "./components/layout.js";
 import { escapeHtml } from "./components/ui.js";
-import { renderDashboard, renderAgingDetail, agingTitle, agingCsv } from "./views/dashboard.js";
+import { renderDashboard, renderCommercialDashboard, renderSupplyDashboard, renderAgingDetail, agingTitle, agingCsv } from "./views/dashboard.js";
 import { renderDrivers, renderUsers, renderVehicles } from "./views/master-data.js";
 import { renderFollowUpForm, renderQuotationDetail, renderRequestDetail, renderRequestForm, renderRequests, renderSalesNoteDetail, requestLineRow } from "./views/requests.js";
 import { renderAssignmentForm, renderAssignments, renderPickupForm, renderRequestPrint, renderStopForm, renderStops, renderValidation, renderValidationForm } from "./views/logistics.js";
@@ -26,7 +26,9 @@ const routeViews = {
   users: renderUsers,
   vehicles: renderVehicles,
   drivers: renderDrivers,
+  "commercial-dashboard": renderCommercialDashboard,
   "commercial-requests": renderRequests,
+  "supply-dashboard": renderSupplyDashboard,
   "supply-requests": renderSupplyRequests,
   "planning-inbox": renderPlanningInbox,
   requests: renderRequests,
@@ -50,7 +52,6 @@ let adminSession = null;
 let authMessage = "";
 let loggingOut = false;
 let sessionTimer = null;
-const DEMO_ROLE_KEY = "apptms.activeRole";
 
 function currentRoute() {
   return window.location.hash.replace(/^#\/?/, "") || "dashboard";
@@ -789,14 +790,6 @@ document.addEventListener("submit", (event) => {
 
 document.addEventListener("change", (event) => {
   const target = event.target;
-  if (target.matches("[data-role-selector]")) {
-    const role = target.value;
-    if (!["Gerencia", "Comercial", "Abastecimiento"].includes(role)) return;
-    setActiveRole(role);
-    localStorage.setItem(DEMO_ROLE_KEY, role);
-    navigate("dashboard");
-    return;
-  }
   if (target.matches("[data-maint-period]")) {
     setMaintenancePeriod(target.value);
     renderApp();
@@ -1111,9 +1104,13 @@ async function restoreAdminApp(admin, expiresInSeconds) {
     sessionLifetime * 1000
   );
   setActiveUserName(admin.username);
-  const savedRole = localStorage.getItem(DEMO_ROLE_KEY);
-  if (["Gerencia", "Comercial", "Abastecimiento"].includes(savedRole || "")) {
-    setActiveRole(savedRole);
+  if (typeof admin.role === "string" && ["Gerencia", "Comercial", "Abastecimiento"].includes(admin.role)) {
+    setActiveRole(admin.role);
+  }
+  if (getState().activeRole === "Comercial" && (!window.location.hash || currentRoute() === "dashboard")) {
+    window.location.hash = "/commercial-dashboard";
+  } else if (getState().activeRole === "Abastecimiento" && (!window.location.hash || currentRoute() === "dashboard")) {
+    window.location.hash = "/supply-dashboard";
   }
   restoring = true;
   try {

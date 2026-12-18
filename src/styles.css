@@ -157,8 +157,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .breadcrumb b { color: #c5cec9; font-weight: 400; }
 .breadcrumb strong { color: #344b41; font-weight: 600; }
 .topbar-divider { width: 1px; height: 30px; background: var(--line); }
-.role-selector { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 10px; }
-.role-selector select { min-width: 116px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); padding: 0 8px; font-size: 11px; }
 .user-chip { display: flex; align-items: center; gap: 9px; }
 .avatar { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 50%; color: #35654e; background: #e7f2e9; font-size: 10px; font-weight: 700; }
 .user-chip__text { display: grid; gap: 3px; }
