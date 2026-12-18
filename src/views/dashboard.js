@@ -437,7 +437,7 @@ export function renderDashboard() {
       ${metricCard("Abastecimiento pendientes", String(supplyPending).padStart(2, "0"), "Sin plan · estado pendiente de definición", icon("request"))}
       ${metricCard("Solicitudes por planificar", String(pendingPlanning).padStart(2, "0"), "Sin planificación · elegibilidad se revisa aparte", icon("route"))}
       ${metricCard("Planificaciones mixtas", String(mixedPlans).padStart(2, "0"), "Contienen ambos orígenes", icon("plan"))}
-      ${metricCard("Planificaciones de hoy", String(todayPlans).padStart(2, "0"), "Recorridos de demostración", icon("plan"))}
+      ${metricCard("Planificaciones de hoy", String(todayPlans).padStart(2, "0"), "Recorridos operativos", icon("plan"))}
       ${metricCard("Guías por incorporar", String(pendingGuides).padStart(2, "0"), "Referencias manuales pendientes", icon("guide"))}
       ${metricCard("Casos abiertos", String(openReviews).padStart(2, "0"), "Pueden seguir abiertos tras el cierre", icon("alert"))}
     </div>
@@ -479,7 +479,7 @@ export function renderDashboard() {
           </button>
         `).join("")}
       </div>
-      <div class="dashboard-footnote">Compudata es la fuente oficial. Un robot exporta sus informes de NV pendientes, inventario y OC en tránsito y los envía a la API VGV, que los importa en MySQL; no es una consulta en tiempo real. Las solicitudes, planificaciones y guías son operación de demostración.</div>
+      <div class="dashboard-footnote">Compudata es la fuente oficial. Sus informes de NV pendientes, inventario y OC en tránsito se envían a la API VGV y se importan en MySQL; no son una consulta en tiempo real.</div>
     </section>
   `;
 }

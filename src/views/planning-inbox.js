@@ -3,7 +3,7 @@ import { badge, button, dataTable, notice, pageHeading, searchBar, sectionHeader
 
 function requestReadiness(request) {
   if (request.type === "Abastecimiento") return canPlanRequest(request)
-    ? badge("Elegible en demo · regla pendiente", "warning")
+    ? badge("Elegible · regla pendiente", "warning")
     : badge("Preparación pendiente", "neutral");
   if (request.status === "Pendiente de validación") return badge("Pendiente de validación", "warning");
   if (request.status === "Sin disponibilidad") return badge("Sin disponibilidad", "danger");
@@ -22,7 +22,7 @@ export function renderPlanningInbox() {
       ? request.supplier || request.purchaseOrderSnapshot?.supplier || purchaseOrder?.supplier || ""
       : request.client || "";
     const sourceReference = request.type === "Abastecimiento"
-      ? request.purchaseOrderNumber || request.purchaseOrderSnapshot?.number || purchaseOrder?.number || "Solicitud independiente · demo"
+      ? request.purchaseOrderNumber || request.purchaseOrderSnapshot?.number || purchaseOrder?.number || "Solicitud independiente"
       : request.nvId || "NV sin referencia";
     return `<tr data-search-row data-status="${escapeHtml(request.status)}"
       data-request-type="${escapeHtml(request.type || "Comercial")}" data-planning-ready="${canPlanRequest(request)}"
@@ -69,6 +69,6 @@ export function renderPlanningInbox() {
       </div>
       ${dataTable(["Origen", "Solicitud / creador / fecha", "Productos y cantidades", "Destino / trayecto", "Estado", "Preparación", "Acciones"], rows, "No hay solicitudes pendientes de planificación.")}
     </section>
-    <p class="form-note">Las solicitudes de Abastecimiento se pueden incluir en recorridos de demostración si tienen productos y origen/destino. Esto no establece una regla de disponibilidad definitiva.</p>
+    <p class="form-note">Las solicitudes de Abastecimiento se pueden incluir en recorridos operativos si tienen productos y origen/destino. Esto no establece una regla de disponibilidad definitiva.</p>
   `;
 }

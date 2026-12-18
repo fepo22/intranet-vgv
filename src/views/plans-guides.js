@@ -26,7 +26,7 @@ export function renderPlans() {
       ${sectionHeader("Recorridos", "Las solicitudes mantienen su identidad dentro de la planificación.", searchBar("Buscar planificación, cliente o patente"))}
       ${dataTable(["Planificación", "Fecha", "Solicitudes", "Origen", "Guías", "Recursos vigentes", "Estado", "Acciones"], rows, "No hay planificaciones.")}
     </section>
-    <div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>Cardinalidad de preparación</strong><p>La agrupación demostrada permite seleccionar varias solicitudes. La cardinalidad y el comportamiento de reasignación de solicitudes continúan sujetos a validación; este prototipo no reasigna solicitudes entre planes.</p></div></div>
+    <div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>Cardinalidad de preparación</strong><p>La planificación permite seleccionar varias solicitudes. La reasignación entre planes requiere una regla definitiva.</p></div></div>
   `;
 }
 
@@ -34,12 +34,12 @@ export function renderPlanForm() {
   const state = getState();
   const requests = state.requests.filter(canPlanRequest);
   if (!requests.length) {
-    return `${notice("No hay solicitudes listas", "Primero registra una validación con material confirmado. Las solicitudes sin material confirmado se mantienen fuera del flujo demostrativo; su tratamiento final continúa pendiente.", "warning")}`;
+    return `${notice("No hay solicitudes listas", "Primero registra una validación con material confirmado. Las solicitudes sin material confirmado se mantienen fuera del flujo operativo.", "warning")}`;
   }
   return `
     <form class="stack-form" data-form="plan">
       <div class="form-grid">
-        <label class="field field--full"><span>Nombre de recorrido (demo)</span><input name="name" placeholder="Ej. Recorrido norte · 21 nov"></label>
+        <label class="field field--full"><span>Nombre de recorrido</span><input name="name" placeholder="Ej. Recorrido norte · 21 nov"></label>
         <label class="field"><span>Fecha programada</span><input type="date" name="date" value="2026-11-21" required></label>
       </div>
       <div class="field"><span>Solicitudes que se incorporarán al recorrido</span><small>Selecciona solicitudes de uno o ambos orígenes para revisar el conjunto.</small></div>
@@ -56,7 +56,7 @@ export function renderPlanForm() {
         </label>`).join("")}
       </div>
       <div class="plan-selection-review" id="plan-selection-review" aria-live="polite"><strong>Revisión previa</strong><span>Selecciona solicitudes para revisar el conjunto antes de confirmar.</span></div>
-      <div class="form-note">Una planificación unifica ambos orígenes y representa el recorrido. La preparación de Abastecimiento está pendiente de definición; su inclusión aquí es solo demostrativa. No se aplican reglas de compatibilidad entre destinos.</div>
+      <div class="form-note">Una planificación unifica ambos orígenes y representa el recorrido. La preparación de Abastecimiento sigue sujeta a validación; no se aplican reglas definitivas de compatibilidad entre destinos.</div>
       <div class="modal-actions"><button class="button button--secondary" type="button" data-action="close-modal">Cancelar</button><button class="button button--primary" type="submit">Crear planificación</button></div>
     </form>
   `;
@@ -85,10 +85,10 @@ export function renderPlanDetail(planId) {
       ${requests.length ? `<div class="plan-request-list">${requests.map((request) => `<article class="plan-request-card">
         <div class="plan-request-card__top">${badge(request.type || "Comercial", request.type === "Abastecimiento" ? "neutral" : "positive")}<strong>${escapeHtml(request.id)}</strong>${badge(request.status)}</div>
         <small>${escapeHtml(request.originArea || request.type || "Comercial")} · ${escapeHtml(request.createdBy || request.seller || "—")}</small>
-        <p>${request.type === "Abastecimiento" ? `${escapeHtml(request.purchaseOrderNumber || request.captureMode || "Solicitud independiente · demo")} · ${escapeHtml(request.originLocation)} → ${escapeHtml(request.destination)}` : `${escapeHtml(request.nvId)} · ${escapeHtml(request.client)} · ${escapeHtml(request.destination || "—")}`}</p>
+        <p>${request.type === "Abastecimiento" ? `${escapeHtml(request.purchaseOrderNumber || request.captureMode || "Solicitud independiente")} · ${escapeHtml(request.originLocation)} → ${escapeHtml(request.destination)}` : `${escapeHtml(request.nvId)} · ${escapeHtml(request.client)} · ${escapeHtml(request.destination || "—")}`}</p>
         <small>${request.lines.map((line) => `${escapeHtml(line.product)} · ${line.requested}${line.unit ? ` ${escapeHtml(line.unit)}` : ""}`).join(" / ")}</small>
         <button class="text-action" data-action="view-request" data-id="${escapeHtml(request.id)}">Consultar solicitud</button>
-      </article>`).join("")}</div>` : '<p class="muted">Sin solicitudes de demostración asociadas.</p>'}
+      </article>`).join("")}</div>` : '<p class="muted">Sin solicitudes asociadas.</p>'}
     </div>
     <div class="detail-section">
       <h3>Guías incorporadas <span class="count-tag">${guides.length}</span></h3>
@@ -131,17 +131,17 @@ export function renderGuides() {
   });
 
   return `
-    ${pageHeading("Módulo H · Facturación", "Guías de despacho", "Consulta de demostración y simulación de incorporación manual; no se consultan documentos reales.", canIncorporate && eligiblePlans.length ? button("Simular incorporación de guía", "new-guide", "primary") : "")}
-    ${notice("Compudata es la fuente oficial", "La futura consulta se implementará mediante un backend de solo lectura al MySQL de Compudata. No hay conexión en este prototipo; los Excel son antecedentes de estructura. La incorporación manual es solo una simulación, no el procedimiento operativo definitivo.", "warning")}
+    ${pageHeading("Módulo H · Facturación", "Guías de despacho", "Incorporación manual de referencias emitidas.", canIncorporate && eligiblePlans.length ? button("Incorporar guía emitida", "new-guide", "primary") : "")}
+    ${notice("Compudata es la fuente oficial", "Las referencias se incorporan mediante registros manuales mientras se implementa la consulta automática al MySQL de Compudata.", "warning")}
     <section class="panel">
-      ${sectionHeader("Guías de demostración", "Registros ficticios para validar la interfaz; no son datos operativos de Compudata.", searchBar("Buscar guía, cliente, RUT o referencia"))}
-      ${dataTable(["N° guía / fecha emisión", "Cliente / RUT", "Referencia", "Usuario emisor", "Planificación", "Documento", "Entrega", "Acción"], rows, "Aún no hay guías de demostración.")}
+      ${sectionHeader("Guías incorporadas", "Referencias emitidas asociadas a planificaciones.", searchBar("Buscar guía, cliente, RUT o referencia"))}
+      ${dataTable(["N° guía / fecha emisión", "Cliente / RUT", "Referencia", "Usuario emisor", "Planificación", "Documento", "Entrega", "Acción"], rows, "Aún no hay guías incorporadas.")}
     </section>
     <section class="panel">
-      ${sectionHeader("Pendientes de referencia · demo", "Permiten simular la asociación posterior de una guía ya emitida; Intranet VGV no la emite ni consulta Compudata.")}
+      ${sectionHeader("Pendientes de incorporación", "Solicitudes planificadas pendientes de asociar una guía emitida.")}
       ${dataTable(["Solicitud", "NV", "Cliente / RUT", "Planificación", "Materiales confirmados", "Acción"], allowedPending.map((request) => `<tr data-search-row>
         <td>${escapeHtml(request.id)}</td><td>${escapeHtml(request.nvId)}</td><td>${escapeHtml(request.client)} · ${escapeHtml(request.clientRut || "RUT pendiente")}</td><td>${escapeHtml(request.planId)}</td>
-        <td>${request.lines.filter((line) => line.available > 0).length} líneas</td><td>${canIncorporate ? `<button class="button button--small button--primary" data-action="new-guide-for-request" data-id="${request.id}">Simular referencia</button>` : '<span class="muted">Solo consulta</span>'}</td>
+        <td>${request.lines.filter((line) => line.available > 0).length} líneas</td>        <td>${canIncorporate ? `<button class="button button--small button--primary" data-action="new-guide-for-request" data-id="${request.id}">Incorporar referencia</button>` : '<span class="muted">Solo consulta</span>'}</td>
       </tr>`), "No hay solicitudes planificadas pendientes de incorporación.")}
     </section>
   `;
@@ -157,7 +157,7 @@ export function guideRequestOption(request, selected = false) {
 export function renderGuideForm(requestId = "") {
   const state = getState();
   const plans = state.plans.filter((plan) => plan.vehicleId && plan.driverId);
-  if (!plans.length) return `${notice("Sin planificaciones disponibles", "Para asociar una guía en esta demostración, selecciona una planificación con recursos asignados.", "warning")}`;
+  if (!plans.length) return `${notice("Sin planificaciones disponibles", "Para asociar una guía, selecciona una planificación con recursos asignados.", "warning")}`;
   const selectedRequest = state.requests.find((request) => request.id === requestId && request.type !== "Abastecimiento" && !request.guideId);
   const selectedPlan = plans.find((plan) => plan.id === selectedRequest?.planId) || plans[0];
   const requests = state.requests.filter((request) =>
@@ -170,7 +170,7 @@ export function renderGuideForm(requestId = "") {
         <select name="requestId" data-guide-request><option value="">Sin solicitud asociada</option>        ${requests.map((request) => guideRequestOption(request, request.id === selectedRequest?.id)).join("")}</select>
       </label>
       <div class="form-grid">
-        <label class="field"><span>Número de guía</span><input name="guideNumber" placeholder="Ej. GD-DEMO-1042" required></label>
+        <label class="field"><span>Número de guía</span><input name="guideNumber" placeholder="Ej. GD-1042" required></label>
         <label class="field"><span>Fecha de emisión</span><input type="date" name="issueDate" required></label>
                 <label class="field"><span>Cliente (desde la NV)</span><input name="client" data-guide-client autocomplete="off" required></label>
                 <label class="field"><span>RUT (desde la NV)</span><input name="clientRut" data-guide-rut autocomplete="off" required></label>
@@ -205,12 +205,12 @@ export function renderGuideDetail(guideId) {
     <div class="detail-section">
       <h3>Recursos anotados en la guía</h3>
       <p class="inline-detail">${escapeHtml(guide.resourceSnapshot?.plate || "Sin snapshot")} · ${escapeHtml(guide.resourceSnapshot?.driverName || "Sin snapshot")} ${guide.resourceSnapshot?.driverRut ? `(${escapeHtml(guide.resourceSnapshot.driverRut)})` : ""}</p>
-      <small class="muted">Referencia ficticia capturada al incorporar; no es una asignación individual por guía.</small>
+      <small class="muted">Referencia capturada al incorporar la guía.</small>
     </div>
-    ${deliveryHistory.length ? `<div class="detail-section"><h3>Historial de entregas</h3><div class="timeline">${deliveryHistory.map((entry) => `<div class="timeline-item"><span class="timeline-item__dot"></span><div><small>${escapeHtml(entry.date)} · ${escapeHtml(entry.user)}</small><strong>${escapeHtml(entry.result)}</strong>${entry.observation ? `<p>${escapeHtml(entry.observation)}</p>` : ""}${entry.evidenceName ? `<p>Respaldo demo: ${escapeHtml(entry.evidenceName)}</p>` : '<p>Sin fotografía requerida</p>'}</div></div>`).join("")}</div></div>` : ""}
+    ${deliveryHistory.length ? `<div class="detail-section"><h3>Historial de entregas</h3><div class="timeline">${deliveryHistory.map((entry) => `<div class="timeline-item"><span class="timeline-item__dot"></span><div><small>${escapeHtml(entry.date)} · ${escapeHtml(entry.user)}</small><strong>${escapeHtml(entry.result)}</strong>${entry.observation ? `<p>${escapeHtml(entry.observation)}</p>` : ""}${entry.evidenceName ? `<p>Respaldo adjunto: ${escapeHtml(entry.evidenceName)}</p>` : '<p>Sin fotografía requerida</p>'}</div></div>`).join("")}</div></div>` : ""}
     ${guide.reopenHistory.length ? `<div class="detail-section"><h3>Historial de reapertura</h3><div class="timeline">${guide.reopenHistory.map((entry) => `<div class="timeline-item"><span class="timeline-item__dot"></span><div><small>${escapeHtml(entry.date)} · ${escapeHtml(entry.user)}</small><strong>Disconformidad documental</strong><p>${escapeHtml(entry.reason)}</p><p>Referencia original preservada: ${escapeHtml(entry.preservedExternalId)}</p></div></div>`).join("")}</div></div>` : ""}
-    ${canReopen ? `<div class="detail-actions"><button class="button button--secondary" data-action="reopen-guide" data-id="${guide.id}">Reabrir por disconformidad</button></div><p class="form-note">El perfil Administrativo solo habilita la reapertura documental de una guía en esta demo. No modifica asignaciones ni otras operaciones.</p>` : ""}
-    <div class="form-note">Prototipo: los documentos, fotografías y datos anteriores son ficticios. El historial original no se sobrescribe.</div>
+    ${canReopen ? `<div class="detail-actions"><button class="button button--secondary" data-action="reopen-guide" data-id="${guide.id}">Reabrir por disconformidad</button></div><p class="form-note">El perfil Administrativo habilita la reapertura documental sin modificar asignaciones ni otras operaciones.</p>` : ""}
+    <div class="form-note">El historial original de la guía no se sobrescribe.</div>
   `;
 }
 

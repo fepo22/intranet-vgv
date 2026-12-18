@@ -1,6 +1,7 @@
 const state = {
   activeRole: "Gerencia",
   activeUserName: "",
+  adminUsers: [],
   users: [
     { id: "USR-000", code: 0, name: "Oficina 3", email: "Pendiente", roles: ["Comercial"], status: "Activo" },
     { id: "USR-001", code: 1, name: "Oficina", email: "Pendiente", roles: ["Comercial"], status: "Activo" },
@@ -238,6 +239,10 @@ export function setActiveRole(role) {
   state.activeRole = role;
 }
 
+export function setAdminUsers(users) {
+  state.adminUsers = Array.isArray(users) ? users : [];
+}
+
 export function getRequest(requestId) {
   return state.requests.find((item) => item.id === requestId);
 }
@@ -357,8 +362,8 @@ export function createSupplyRequest(input, user) {
     originArea: "Abastecimiento",
     createdBy: user,
     captureMode: purchaseOrder
-      ? "Captura manual · OC referenciada · demo"
-      : "Captura manual · solicitud independiente · demo",
+      ? "Captura manual · OC referenciada"
+      : "Captura manual · solicitud independiente",
     purchaseOrderId: purchaseOrder?.id || "",
     purchaseOrderNumber: purchaseOrder?.number || "",
     purchaseOrderSnapshot: purchaseOrder ? {
@@ -681,7 +686,7 @@ export function reopenGuide(guideId, reason, user) {
 export function resolveReviewCase(caseId, resolution, note, user) {
   const review = state.reviewCases.find((item) => item.id === caseId);
   if (!review) throw new Error("No se encontró el caso de revisión.");
-  if (!resolution) throw new Error("Selecciona una resolución de demostración.");
+  if (!resolution) throw new Error("Selecciona una resolución.");
   if (!note.trim()) throw new Error("Agrega una observación para la resolución.");
   review.status = "Resuelto";
   review.resolution = resolution;

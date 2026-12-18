@@ -17,8 +17,8 @@ export function renderGps() {
             <path d="M-10 110 C120 135 170 90 280 110 S450 155 580 105 720 125 790 160"/>
           </svg>
           <div class="map-route map-route--a"></div><div class="map-route map-route--b"></div>
-          <div class="map-place map-place--a"><i></i><span>Punto demo 01</span></div>
-          <div class="map-place map-place--b"><i></i><span>Punto demo 02</span></div>
+          <div class="map-place map-place--a"><i></i><span>Punto 01</span></div>
+          <div class="map-place map-place--b"><i></i><span>Punto 02</span></div>
           <div class="map-pin"><span>V</span></div>
           <div class="map-caption">Ilustración · sin coordenadas ni dispositivo asociado</div>
         </div>
@@ -44,7 +44,7 @@ export function renderGps() {
         <div><small>Especificación</small><strong>/docs/v1/swagger.json</strong></div>
         <div><small>Límite informado</small><strong>2 solicitudes por segundo</strong></div>
       </div>
-      <p class="form-note">La referencia menciona sesiones, usuarios/dispositivos, ubicación/posiciones, viajes, odómetro, alertas e IMEI. Este prototipo no contiene endpoints, credenciales ni consultas.</p>
+      <p class="form-note">La integración podrá consultar sesiones, dispositivos, ubicación, viajes, odómetro, alertas e IMEI. Actualmente no contiene credenciales ni consultas activas.</p>
     </section>
   `;
 }

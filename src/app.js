@@ -1,8 +1,8 @@
-import { getState, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp } from "./data/store.js";
+import { getState, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setAdminUsers, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp } from "./data/store.js";
 import { renderShell, routesForRole, toggleNavGroup, moveNavItem, resetNavOrder } from "./components/layout.js";
 import { escapeHtml } from "./components/ui.js";
 import { renderDashboard, renderCommercialDashboard, renderSupplyDashboard, renderAgingDetail, agingTitle, agingCsv } from "./views/dashboard.js";
-import { renderDrivers, renderUsers, renderVehicles } from "./views/master-data.js";
+import { renderDrivers, renderUsers, renderVehicles, renderUserForm, renderResetUserPasswordForm, renderChangePasswordForm } from "./views/master-data.js";
 import { renderFollowUpForm, renderQuotationDetail, renderRequestDetail, renderRequestForm, renderRequests, renderSalesNoteDetail, requestLineRow } from "./views/requests.js";
 import { renderAssignmentForm, renderAssignments, renderPickupForm, renderRequestPrint, renderStopForm, renderStops, renderValidation, renderValidationForm } from "./views/logistics.js";
 import { guideRequestOption, renderGuideDetail, renderGuideForm, renderGuides, renderPlanDetail, renderPlanForm, renderPlans, renderReopenGuideForm } from "./views/plans-guides.js";
@@ -69,9 +69,9 @@ function renderApp() {
       ? "commercial-dashboard"
       : getState().activeRole === "Abastecimiento"
         ? "supply-dashboard"
-        : getState().activeRole === "Logistica"
+        : getState().activeRole === "Logística"
           ? "planning-inbox"
-          : getState().activeRole === "Facturacion"
+          : getState().activeRole === "Facturación"
             ? "guides"
             : getState().activeRole === "Conductor"
               ? "driver"
@@ -99,14 +99,15 @@ function renderLogin(error = "") {
         ${error ? `<div class="form-error" role="alert">${escapeHtml(error)}</div>` : ""}
         <form class="stack-form auth-form" data-form="admin-login">
           <label class="field">
-            <span>Nombre de usuario</span>
-            <input name="username" type="text" autocomplete="username" maxlength="80" required autofocus>
+            <span>Correo electrónico</span>
+            <input name="email" type="email" autocomplete="username" maxlength="255" required autofocus>
           </label>
           <label class="field">
             <span>Contraseña</span>
             <input name="password" type="password" autocomplete="current-password" maxlength="256" required>
           </label>
           <button type="submit" class="button button--primary">Ingresar</button>
+          <button type="button" class="button button--secondary" data-action="forgot-password">¿Olvidaste tu contraseña?</button>
         </form>
         <p class="auth-footnote">Si no tienes acceso, contacta al responsable del sistema.</p>
       </section>
@@ -154,7 +155,7 @@ async function submitAdminLogin(form) {
     const response = await fetch(apiUrl("/api/auth/login"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: formData.get("username"), password: formData.get("password") }),
+      body: JSON.stringify({ email: formData.get("email"), password: formData.get("password") }),
       cache: "no-store",
       credentials: "include"
     });
@@ -258,7 +259,7 @@ function closeModal() {
 
 function requireRole(roles) {
   if (!roles.includes(getState().activeRole)) {
-    throw new Error("Esta acción no está habilitada para el perfil de demostración seleccionado.");
+    throw new Error("Esta acción no está habilitada para el perfil seleccionado.");
   }
 }
 
@@ -369,7 +370,7 @@ function selectedFileName(form, fieldName = "evidence") {
   return form.querySelector(`input[name="${fieldName}"]`)?.files?.[0]?.name || "";
 }
 
-function handleSubmit(event) {
+async function handleSubmit(event) {
   const form = event.target.closest("form[data-form]");
   if (!form) return;
   event.preventDefault();
@@ -377,6 +378,90 @@ function handleSubmit(event) {
   const activeRole = getState().activeRole;
   try {
     switch (form.dataset.form) {
+      case "forgot-password": {
+        const response = await fetch(apiUrl("/api/auth/forgot-password"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: data.get("email") }),
+          cache: "no-store",
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "No se pudo registrar la solicitud.");
+        closeModal();
+        showToast(payload.message || "Solicitud registrada.");
+        return;
+      }
+      case "change-own-password": {
+        if (data.get("newPassword") !== data.get("confirmPassword")) throw new Error("Las contraseñas nuevas no coinciden.");
+        const response = await apiFetch("/api/auth/password", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ currentPassword: data.get("currentPassword"), newPassword: data.get("newPassword") }),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "No se pudo cambiar la contraseña.");
+        closeModal();
+        showToast(payload.message || "Contraseña actualizada.");
+        window.setTimeout(() => window.location.replace("/"), 800);
+        return;
+      }
+      case "new-user": {
+        requireRole(["Gerencia", "Administrativo"]);
+        const response = await apiFetch("/api/admin/users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fullName: data.get("fullName"),
+            email: data.get("email"),
+            role: data.get("role"),
+            password: data.get("password"),
+          }),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "No se pudo crear la cuenta.");
+        closeModal();
+        await loadUsers();
+        showToast("Cuenta creada.");
+        return;
+      }
+      case "edit-user": {
+        requireRole(["Gerencia", "Administrativo"]);
+        const id = form.dataset.userId;
+        const response = await apiFetch(`/api/admin/users/${encodeURIComponent(id)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fullName: data.get("fullName"),
+            email: data.get("email"),
+            role: data.get("role"),
+            active: data.get("active") === "true",
+          }),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "No se pudo actualizar la cuenta.");
+        closeModal();
+        await loadUsers();
+        showToast("Cuenta actualizada.");
+        return;
+      }
+      case "reset-user-password": {
+        requireRole(["Gerencia", "Administrativo"]);
+        const id = form.dataset.userId;
+        const response = await apiFetch(`/api/admin/users/${encodeURIComponent(id)}/password`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "No se pudo restablecer la contraseña.");
+        closeModal();
+        openModal("Contraseña temporal", `
+          <div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>Visible una sola vez</strong><p>Entrega esta contraseña por un canal seguro.</p></div></div>
+          <div class="field"><span>Contraseña temporal</span><input value="${escapeHtml(payload.temporaryPassword || "")}" readonly></div>
+        `, payload.user?.email || "");
+        await loadUsers();
+        return;
+      }
       case "inventory-filter":
         inventoryFilters = { query: String(data.get("query") || ""), warehouse: String(data.get("warehouse") || ""), page: 1 };
         renderApp();
@@ -488,7 +573,7 @@ function handleSubmit(event) {
         requireRole(["Conductor", "Gerencia"]);
         const stop = recordPickup(form.dataset.stopId, data.get("result"), selectedFileName(form), activeRole);
         closeModal();
-        showToast(`Retiro ${stop.status.toLowerCase()} registrado (demo).`);
+        showToast(`Retiro ${stop.status.toLowerCase()} registrado.`);
         return;
       }
       case "delivery": {
@@ -513,7 +598,7 @@ function handleSubmit(event) {
         requireRole(["Logística", "Gerencia"]);
         resolveReviewCase(form.dataset.caseId, data.get("resolution"), data.get("note"), activeRole);
         closeModal();
-        showToast("Resolución de demostración registrada.");
+        showToast("Resolución registrada.");
         return;
       }
       case "note-follow-up": {
@@ -554,7 +639,7 @@ function handleSubmit(event) {
         return;
       }
       default:
-        throw new Error("No se reconoce el formulario de demostración.");
+        throw new Error("No se reconoce el formulario.");
     }
   } catch (error) {
     const errorNode = form.querySelector(".form-error");
@@ -571,10 +656,65 @@ function showDetailModal(title, renderer, id) {
   openModal(title, renderer(id));
 }
 
+async function loadUsers() {
+  try {
+    const response = await apiFetch("/api/admin/users");
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "No se pudieron cargar las cuentas.");
+    setAdminUsers(payload.users || []);
+    if (currentRoute() === "users") renderApp();
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
 function handleAction(button, event) {
   const action = button.dataset.action;
   const id = button.dataset.id;
   switch (action) {
+    case "forgot-password":
+      openModal("Restablecer contraseña", `
+        <form class="stack-form" data-form="forgot-password">
+          <label class="field"><span>Correo electrónico</span><input name="email" type="email" maxlength="255" required></label>
+          <p class="form-note">El sistema registrará la solicitud. Un administrador podrá restablecer la contraseña.</p>
+          <div class="modal-actions"><button type="button" class="button button--secondary" data-action="close-modal">Cancelar</button><button type="submit" class="button button--primary">Solicitar restablecimiento</button></div>
+        </form>
+      `, "No se envían enlaces por correo en esta versión.");
+      break;
+    case "change-own-password":
+      openModal("Cambiar mi contraseña", renderChangePasswordForm(), "Se cerrarán todas tus sesiones activas.");
+      break;
+    case "new-user":
+      requireRole(["Gerencia", "Administrativo"]);
+      openModal("Nueva cuenta", renderUserForm(), "El usuario iniciará con el correo como usuario.");
+      break;
+    case "edit-user": {
+      requireRole(["Gerencia", "Administrativo"]);
+      const user = getState().adminUsers.find((item) => String(item.id) === String(id));
+      if (!user) { showToast("Usuario no encontrado."); break; }
+      openModal("Editar cuenta", renderUserForm(user), "Correo, nombre, rol y estado.");
+      break;
+    }
+    case "reset-user-password": {
+      requireRole(["Gerencia", "Administrativo"]);
+      const user = getState().adminUsers.find((item) => String(item.id) === String(id));
+      if (!user) { showToast("Usuario no encontrado."); break; }
+      openModal("Restablecer contraseña", renderResetUserPasswordForm(user), "Se cerrarán las sesiones del usuario.");
+      break;
+    }
+    case "deactivate-user": {
+      requireRole(["Gerencia", "Administrativo"]);
+      if (!confirm("¿Dar de baja esta cuenta? La sesión activa será cerrada.")) break;
+      apiFetch(`/api/admin/users/${encodeURIComponent(id)}`, { method: "DELETE" })
+        .then(async (response) => {
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(payload.error || "No se pudo dar de baja.");
+          await loadUsers();
+          showToast("Cuenta dada de baja.");
+        })
+        .catch((error) => showToast(error.message));
+      break;
+    }
     case "refresh-stock":
       loadStock(true);
       break;
@@ -649,7 +789,7 @@ function handleAction(button, event) {
       showDetailModal("Detalle de solicitud", renderRequestDetail, id);
       break;
     case "view-sales-note":
-      showDetailModal("Nota de Venta de demostración", renderSalesNoteDetail, id);
+      showDetailModal("Detalle de Nota de Venta", renderSalesNoteDetail, id);
       break;
     case "reset-nav-order":
       resetNavOrder();
@@ -685,10 +825,10 @@ function handleAction(button, event) {
       break;
     }
     case "view-quotation":
-      showDetailModal("Cotización antecedente · demo", renderQuotationDetail, id);
+      showDetailModal("Antecedente de cotización", renderQuotationDetail, id);
       break;
     case "view-purchase-order":
-      showDetailModal("Orden de Compra de demostración", renderPurchaseOrderDetail, id);
+      showDetailModal("Orden de Compra", renderPurchaseOrderDetail, id);
       break;
     case "validate-request":
       requireRole(["Logística", "Gerencia"]);
@@ -734,18 +874,18 @@ function handleAction(button, event) {
       break;
     case "new-guide":
       requireRole(["Facturación", "Logística", "Gerencia"]);
-      openModal("Simular incorporación de guía emitida", renderGuideForm(), "Solo demostración · sin consulta a Compudata");
+      openModal("Incorporar guía emitida", renderGuideForm(), "Referencia manual; sin consulta directa a Compudata");
       break;
     case "new-guide-for-request":
       requireRole(["Facturación", "Logística", "Gerencia"]);
-      openModal("Simular incorporación de guía emitida", renderGuideForm(id), "Solo demostración · sin consulta a Compudata");
+      openModal("Incorporar guía emitida", renderGuideForm(id), "Referencia manual; sin consulta directa a Compudata");
       break;
     case "view-guide":
       showDetailModal("Detalle documental", renderGuideDetail, id);
       break;
     case "record-delivery":
       requireRole(["Conductor", "Gerencia"]);
-      openModal("Registrar entrega", renderDeliveryForm(id), "Resultado por guía · registro de demostración");
+      openModal("Registrar entrega", renderDeliveryForm(id), "Resultado por guía");
       updateDeliveryRequirements(document.querySelector('form[data-form="delivery"]'));
       break;
     case "reopen-guide":
@@ -758,14 +898,14 @@ function handleAction(button, event) {
       break;
     case "new-incident":
       requireRole(["Conductor", "Logística", "Gerencia"]);
-      openModal("Registrar incidencia", renderIncidentForm(), "Datos ficticios · evidencia opcional");
+      openModal("Registrar incidencia", renderIncidentForm(), "Evidencia opcional");
       break;
     case "view-maintenance":
       openModal("Ficha de mantenimiento", renderMaintenanceDetail(id), "Historial vinculado al registro del vehículo");
       break;
     case "new-maintenance":
       requireRole(MAINTENANCE_EDIT_ROLES);
-      openModal("Registrar mantención o reparación", renderMaintenanceForm(id), "Registro de demostración · se guarda en memoria");
+      openModal("Registrar mantención o reparación", renderMaintenanceForm(id), "Registro operativo");
       break;
     default:
       break;
@@ -950,6 +1090,7 @@ document.addEventListener("keydown", (event) => {
 window.addEventListener("hashchange", renderApp);
 window.addEventListener("hashchange", () => {
   if (currentRoute() === "audit" && adminSession && !isPreview) loadImports();
+  if (currentRoute() === "users" && adminSession && !isPreview) loadUsers();
 });
 
 async function loadSalesNotes(url = "/api/notas-pendientes", options = {}, successMessage = "") {
@@ -1123,7 +1264,7 @@ async function restoreAdminApp(admin, expiresInSeconds) {
   );
   setActiveUserName(admin.username);
   if (typeof admin.role === "string" && [
-    "Gerencia", "Comercial", "Abastecimiento", "Logistica", "Facturacion", "Conductor", "Administrativo",
+    "Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo",
   ].includes(admin.role)) {
     setActiveRole(admin.role);
   }
@@ -1151,6 +1292,7 @@ async function restoreAdminApp(admin, expiresInSeconds) {
   loadStock();
   loadOc();
   loadImports();
+  if (currentRoute() === "users") loadUsers();
 }
 
 async function initializeAdminApp() {

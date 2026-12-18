@@ -3,21 +3,65 @@ import { badge, dataTable, pageHeading, searchBar, sectionHeader } from "../comp
 import { escapeHtml } from "../components/ui.js";
 
 export function renderUsers() {
-  const { users } = getState();
-  const rows = users.map((user) => `<tr data-search-row>
-    <td><span class="table-primary">${escapeHtml(user.name)}</span><small class="cell-subtitle">${escapeHtml(user.id)}</small></td>
-    <td>${escapeHtml(user.email)}</td>
-    <td><div class="role-list">${user.roles.map((role) => `<span class="tag">${escapeHtml(role)}</span>`).join("")}</div></td>
-    <td>${badge(user.status)}</td>
-    <td><span class="muted">Solo consulta demo</span></td>
+  const { users, adminUsers, activeRole } = getState();
+  const accounts = adminUsers.length ? adminUsers : users.map((user) => ({
+    id: user.id,
+    fullName: user.name,
+    email: user.email === "Pendiente" ? "" : user.email,
+    role: user.roles?.[0] || "Comercial",
+    active: user.status === "Activo",
+  }));
+  const rows = accounts.map((user) => `<tr data-search-row data-status="${user.active ? "Activo" : "Inactivo"}">
+    <td><span class="table-primary">${escapeHtml(user.fullName || user.full_name || user.username || "Sin nombre")}</span><small class="cell-subtitle">${escapeHtml(user.username || user.email || user.id)}</small></td>
+    <td>${escapeHtml(user.email || "—")}</td>
+    <td><div class="role-list"><span class="tag">${escapeHtml(user.role)}</span></div></td>
+    <td>${badge(user.active ? "Activo" : "Inactivo")}</td>
+    <td><div class="table-actions"><button class="button button--small button--secondary" data-action="edit-user" data-id="${escapeHtml(String(user.id))}">Editar</button><button class="button button--small button--secondary" data-action="reset-user-password" data-id="${escapeHtml(String(user.id))}">Restablecer</button>${user.active && ["Gerencia", "Administrativo"].includes(activeRole) ? `<button class="button button--small button--secondary" data-action="deactivate-user" data-id="${escapeHtml(String(user.id))}">Dar de baja</button>` : ""}</div></td>
   </tr>`);
   return `
-    ${pageHeading("Módulo A · Gestión", "Usuarios, roles y permisos", "Cuentas ficticias para explorar perfiles múltiples y acceso por rol.")}
+    ${pageHeading("Módulo A · Gestión", "Usuarios, roles y permisos", "Cuentas reales autenticadas por correo electrónico.", ["Gerencia", "Administrativo"].includes(activeRole) ? `<button type="button" class="button button--primary" data-action="new-user">Nueva cuenta</button>` : "")}
     <div class="notice notice--info"><span class="notice__symbol">i</span><div><strong>Gestión de usuarios</strong><p>El acceso se determina por el rol guardado en la cuenta autenticada.</p></div></div>
     <section class="panel">
-      ${sectionHeader("Cuentas registradas", "La matriz de permisos efectivos continúa pendiente de aprobación.", searchBar("Buscar usuario, correo o rol"))}
-      ${dataTable(["Usuario", "Correo de demostración", "Roles", "Estado", "Acceso"], rows, "No hay usuarios.")}
+      ${sectionHeader("Cuentas registradas", "Altas, bajas, edición y restablecimiento de contraseñas.", searchBar("Buscar usuario, correo o rol"))}
+      ${dataTable(["Usuario", "Correo", "Rol", "Estado", "Acciones"], rows, "No hay usuarios.")}
     </section>
+  `;
+}
+
+export function renderUserForm(user = null) {
+  const roles = ["Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo"];
+  return `
+    <form class="stack-form" data-form="${user ? "edit-user" : "new-user"}" ${user ? `data-user-id="${escapeHtml(String(user.id))}"` : ""}>
+      <div class="form-grid">
+        <label class="field field--full"><span>Nombre completo</span><input name="fullName" value="${escapeHtml(user?.fullName || user?.full_name || "")}" maxlength="120" required></label>
+        <label class="field field--full"><span>Correo electrónico / usuario</span><input name="email" type="email" value="${escapeHtml(user?.email || "")}" maxlength="255" required></label>
+        <label class="field"><span>Rol</span><select name="role" required>${roles.map((role) => `<option value="${role}" ${role === user?.role ? "selected" : ""}>${role}</option>`).join("")}</select></label>
+        ${user ? `<label class="field"><span>Estado</span><select name="active"><option value="true" ${user.active ? "selected" : ""}>Activo</option><option value="false" ${!user.active ? "selected" : ""}>Inactivo</option></select></label>` : ""}
+        ${user ? "" : `<label class="field field--full"><span>Contraseña inicial</span><input name="password" type="password" minlength="12" autocomplete="new-password" required></label>`}
+      </div>
+      <div class="modal-actions"><button type="button" class="button button--secondary" data-action="close-modal">Cancelar</button><button type="submit" class="button button--primary">${user ? "Guardar cambios" : "Crear cuenta"}</button></div>
+    </form>
+  `;
+}
+
+export function renderResetUserPasswordForm(user) {
+  return `
+    <form class="stack-form" data-form="reset-user-password" data-user-id="${escapeHtml(String(user.id))}">
+      <p>Se generará una contraseña temporal para <strong>${escapeHtml(user.fullName || user.full_name || user.email)}</strong>.</p>
+      <p class="form-note">Entrégala por un canal seguro. La sesión activa del usuario se cerrará y deberá cambiarla al ingresar.</p>
+      <div class="modal-actions"><button type="button" class="button button--secondary" data-action="close-modal">Cancelar</button><button type="submit" class="button button--primary">Restablecer contraseña</button></div>
+    </form>
+  `;
+}
+
+export function renderChangePasswordForm() {
+  return `
+    <form class="stack-form" data-form="change-own-password">
+      <label class="field"><span>Contraseña actual</span><input name="currentPassword" type="password" autocomplete="current-password" required></label>
+      <label class="field"><span>Contraseña nueva</span><input name="newPassword" type="password" minlength="12" autocomplete="new-password" required></label>
+      <label class="field"><span>Confirmar contraseña</span><input name="confirmPassword" type="password" minlength="12" autocomplete="new-password" required></label>
+      <div class="modal-actions"><button type="button" class="button button--secondary" data-action="close-modal">Cancelar</button><button type="submit" class="button button--primary">Cambiar contraseña</button></div>
+    </form>
   `;
 }
 
@@ -34,9 +78,9 @@ export function renderVehicles() {
     </tr>`;
   });
   return `
-    ${pageHeading("Módulo B · Flota", "Vehículos", "Vehículos ficticios identificados por patente; las asignaciones pertenecen a la planificación.")}
+    ${pageHeading("Módulo B · Flota", "Vehículos", "Vehículos identificados por patente; las asignaciones pertenecen a la planificación.")}
     <section class="panel">
-      ${sectionHeader("Flota de demostración", "No se incluyen inspecciones ni mantenimiento.", searchBar("Buscar patente o modelo"))}
+      ${sectionHeader("Flota", "Vehículos y planificación vigente.", searchBar("Buscar patente o modelo"))}
       ${dataTable(["Patente / identificador", "Tipo", "Disponibilidad", "Planificación vigente"], rows, "No hay vehículos.")}
     </section>
   `;
@@ -55,10 +99,10 @@ export function renderDrivers() {
     </tr>`;
   });
   return `
-    ${pageHeading("Módulo C · Personas", "Conductores", "Registro operativo y asignaciones temporales con datos ficticios.")}
+    ${pageHeading("Módulo C · Personas", "Conductores", "Registro operativo y asignaciones temporales.")}
     <section class="panel">
-      ${sectionHeader("Conductores de demostración", "El RUT identifica al conductor; no se usa como contraseña.", searchBar("Buscar conductor o RUT"))}
-      ${dataTable(["Conductor", "RUT", "Contacto ficticio", "Estado", "Planificación"], rows, "No hay conductores.")}
+      ${sectionHeader("Conductores", "El RUT identifica al conductor.", searchBar("Buscar conductor o RUT"))}
+      ${dataTable(["Conductor", "RUT", "Contacto", "Estado", "Planificación"], rows, "No hay conductores.")}
     </section>
   `;
 }

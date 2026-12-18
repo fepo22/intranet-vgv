@@ -39,7 +39,7 @@ export function renderMaintenance() {
   </div>`;
 
   return `
-    ${pageHeading("Control · Flota", "Mantenciones y reparaciones", "Historial por vehículo vinculado al módulo Vehículos. Registros ficticios en memoria.", canEdit ? button("Registrar mantención o reparación", "new-maintenance", "primary") : "")}
+    ${pageHeading("Control · Flota", "Mantenciones y reparaciones", "Historial por vehículo vinculado al módulo Vehículos.", canEdit ? button("Registrar mantención o reparación", "new-maintenance", "primary") : "")}
     <div class="metric-grid metric-grid--five">
       ${metricCard("Vehículos registrados", state.vehicles.length, "Módulo Vehículos", icon("truck"))}
       ${metricCard("Mantenciones vigentes", count("Vigente"), "Dentro de plazo y kilometraje", icon("check"))}

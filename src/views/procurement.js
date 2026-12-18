@@ -20,7 +20,7 @@ export function renderSupplyForm(purchaseOrderId = "") {
     <form class="stack-form" data-form="supply-request">
       <input type="hidden" name="purchaseOrderId" value="${escapeHtml(order?.id || "")}">
       ${order ? `<div class="form-context">
-        <span class="context-id">${escapeHtml(order.number)} · Orden de Compra · demo</span>
+        <span class="context-id">${escapeHtml(order.number)} · Orden de Compra</span>
         <strong>${escapeHtml(order.supplier)} · RUT ${escapeHtml(order.supplierRut)}</strong>
         <small>Emisión: ${escapeHtml(order.issueDate)} · Vencimiento: ${escapeHtml(order.expiryDate)} · Solicitante: ${escapeHtml(order.requester)}</small>
         <small>RUT REF: ${escapeHtml(order.sourceFields["RUT REF"])} · OBS REF: ${escapeHtml(order.sourceFields["OBS REF"])}</small>
@@ -60,7 +60,7 @@ export function renderPurchaseOrderDetail(purchaseOrderId) {
   if (!order) return '<div class="empty-state">No se encontró la Orden de Compra.</div>';
   return `
     <div class="detail-grid">
-      <div class="detail-item"><small>Número de Orden de Compra · demo</small><strong>${escapeHtml(order.number)}</strong></div>
+      <div class="detail-item"><small>Número de Orden de Compra</small><strong>${escapeHtml(order.number)}</strong></div>
       <div class="detail-item"><small>Proveedor / RUT</small><strong>${escapeHtml(order.supplier)} · ${escapeHtml(order.supplierRut)}</strong></div>
       <div class="detail-item"><small>Fecha emisión</small><strong>${escapeHtml(order.issueDate)}</strong></div>
       <div class="detail-item"><small>Fecha vencimiento</small><strong>${escapeHtml(order.expiryDate)}</strong></div>
@@ -72,7 +72,7 @@ export function renderPurchaseOrderDetail(purchaseOrderId) {
     <div class="detail-section"><h3>Otros campos de origen</h3>
       <div class="detail-grid">${Object.entries(order.sourceFields).map(([field, value]) => `<div class="detail-item"><small>${escapeHtml(field)}</small><strong>${escapeHtml(value)}</strong></div>`).join("")}</div>
     </div>
-    <div class="form-note">Los datos son ficticios. El Excel solo es antecedente estructural; CTO CTO, CTO.CTO y E se conservan sin atribuirles significado ni usarlos como datos operativos.</div>
+    <div class="form-note">Los datos provienen de informes estructurados; se muestran únicamente como referencia operativa.</div>
   `;
 }
 
@@ -253,7 +253,7 @@ export function renderSupplyRequests() {
     <td><button class="link-button" data-action="view-request" data-id="${escapeHtml(request.id)}">${escapeHtml(request.id)}</button><small class="cell-subtitle">${escapeHtml(request.createdBy || "—")} · ${escapeHtml(request.createdAt || "—")}</small></td>
     <td>${escapeHtml(request.supplyType || "Pendiente de definición")}</td>
     <td>${request.lines.map((line) => `${escapeHtml(line.product)} · ${line.requested}${line.unit ? ` ${escapeHtml(line.unit)}` : ""}`).join("<br>")}</td>
-    <td>${escapeHtml(request.purchaseOrderNumber || request.captureMode || "Solicitud independiente · demo")}</td><td>${escapeHtml(request.operationType || "Pendiente de definición")}</td>
+    <td>${escapeHtml(request.purchaseOrderNumber || request.captureMode || "Solicitud independiente")}</td><td>${escapeHtml(request.operationType || "Pendiente de definición")}</td>
     <td>${escapeHtml(request.originLocation || "—")}</td><td>${escapeHtml(request.destination || "—")}</td>
     <td>${badge(request.status)}</td><td>${escapeHtml(request.planId || "Sin planificación")}</td>
     <td><button class="button button--small button--secondary" data-action="view-request" data-id="${escapeHtml(request.id)}">Detalle</button></td>
@@ -297,10 +297,10 @@ export function renderSupplyRequests() {
       ${dataTable(["#", "Proveedor", "Monto comprometido", "% del total"], supplierRows, "No hay materiales pendientes de OC cargados.")}
     </div></details>` : "";
   return `
-    ${pageHeading("Área Abastecimiento · demostración", "Órdenes y solicitudes de abastecimiento", "Revisa referencias estructurales de OC y crea solicitudes independientes con información capturada para la operación.", canCreate ? `<div class="table-actions">${button("Solicitud manual", "new-supply-request", "primary")}
+    ${pageHeading("Área Abastecimiento", "Órdenes y solicitudes de abastecimiento", "Revisa referencias estructurales de OC y crea solicitudes independientes con información capturada para la operación.", canCreate ? `<div class="table-actions">${button("Solicitud manual", "new-supply-request", "primary")}
       ${button("Cargar archivo de OC", "upload-oc", "secondary")}<input type="file" id="oc-file" accept=".csv,.xls,.xlsx" hidden></div>` : "")}
     ${canView
-      ? '<div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>Compudata es la fuente oficial</strong><p>El inventario, los pendientes por NV y las OC en tránsito provienen de informes de Compudata importados en MySQL VGV; no son una consulta en tiempo real. Las solicitudes son operaciones de demostración. No se infieren productos, cantidades, destinos ni retiros desde una OC.</p></div></div>'
+      ? '<div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>Compudata es la fuente oficial</strong><p>El inventario, los pendientes por NV y las OC en tránsito provienen de informes de Compudata importados en MySQL VGV; no son una consulta en tiempo real. No se infieren automáticamente productos, cantidades, destinos ni retiros desde una OC.</p></div></div>'
       : '<div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>Acceso de área</strong><p>Esta vista corresponde a Abastecimiento. Usa la bandeja unificada si el perfil es Logística.</p></div></div>'}
     ${commitmentPanel}
     ${transitPanel}

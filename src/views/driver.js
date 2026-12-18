@@ -12,13 +12,13 @@ export function renderDriverView() {
   const guides = state.guides.filter((item) => item.planId === plan?.id);
 
   return `
-    ${pageHeading("Módulo J · Vista adaptable", "Aplicación del conductor", "Vista móvil de demostración; las acciones se guardan solo en memoria local de esta sesión.", '<span class="demo-pill"><span class="status-dot"></span> Sin sincronización real</span>')}
-    ${notice("Captura móvil de demostración", "Los respaldos solo registran el nombre del archivo seleccionado. No se cargan fotografías ni se implementa modo offline o sincronización.", "info")}
+    ${pageHeading("Módulo J · Vista adaptable", "Aplicación del conductor", "Vista móvil para el recorrido asignado.", '<span class="operation-pill"><span class="status-dot"></span> Operación móvil</span>')}
+    ${notice("Captura móvil", "Los respaldos pueden registrar el nombre del archivo seleccionado.", "info")}
     <div class="driver-workspace">
       <div class="driver-context">
         <div class="driver-context__label">Perfil conductor</div>
         <h2>${escapeHtml(driver?.name || "Sin conductor")}</h2>
-        <p>RUT ${escapeHtml(driver?.rut || "—")} · Cuenta vinculada ficticia</p>
+        <p>RUT ${escapeHtml(driver?.rut || "—")} · Cuenta vinculada</p>
         <div class="driver-context__chips">${plan ? badge(plan.id, "positive") : badge("Sin planificación", "warning")} ${vehicle ? badge(vehicle.plate, "neutral") : ""}</div>
         <div class="driver-rule"><strong>Resultado y respaldo</strong><span>Completa/parcial: foto · No recepcionada: observación sin foto.</span></div>
       </div>
@@ -34,7 +34,7 @@ export function renderDriverView() {
               <div class="phone-stop__body">
                 <div class="phone-stop__heading"><strong>${escapeHtml(stop.name)}</strong>${badge(stop.status)}</div>
                 <small>${escapeHtml(stop.type)} · ${escapeHtml(stop.address)}</small>
-                ${stop.type === "Retiro" && stop.status === "Pendiente" && canExecute ? `<button class="button button--small button--primary phone-action" data-action="record-pickup" data-id="${stop.id}">Registrar retiro</button>` : stop.photo ? `<span class="file-reference">Foto demo: ${escapeHtml(stop.photo)}</span>` : ""}
+                ${stop.type === "Retiro" && stop.status === "Pendiente" && canExecute ? `<button class="button button--small button--primary phone-action" data-action="record-pickup" data-id="${stop.id}">Registrar retiro</button>` : stop.photo ? `<span class="file-reference">Respaldo adjunto: ${escapeHtml(stop.photo)}</span>` : ""}
               </div>
             </article>
           `).join("")}</div>

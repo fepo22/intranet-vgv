@@ -58,9 +58,9 @@ export function renderResolveCaseForm(caseId) {
   return `
     <form class="stack-form" data-form="resolve-case" data-case-id="${review.id}">
       <div class="form-context"><span class="context-id">${escapeHtml(review.id)}</span><strong>${escapeHtml(review.result)} · ${escapeHtml(review.guideId)}</strong><small>Puede resolverse después del cierre de la planificación.</small></div>
-      <label class="field"><span>Resolución de demostración</span><select name="resolution" required><option value="">Selecciona una resolución</option><option>Coordinar con cliente</option><option>Reprogramar</option><option>Devolver a bodega</option><option>Cerrar sin nueva entrega</option><option>Otra</option></select></label>
+      <label class="field"><span>Resolución</span><select name="resolution" required><option value="">Selecciona una resolución</option><option>Coordinar con cliente</option><option>Reprogramar</option><option>Devolver a bodega</option><option>Cerrar sin nueva entrega</option><option>Otra</option></select></label>
       <label class="field"><span>Observación</span><textarea name="note" rows="3" required placeholder="Detalle de la resolución"></textarea></label>
-      <div class="form-note">La selección solo demuestra el registro visual. Las reglas de cierre y los ciclos posteriores al caso siguen sujetos a validación.</div>
+      <div class="form-note">La resolución debe seguir las reglas de cierre aprobadas por la operación.</div>
       <div class="modal-actions"><button class="button button--secondary" type="button" data-action="close-modal">Cancelar</button><button class="button button--primary" type="submit">Guardar resolución</button></div>
     </form>
   `;

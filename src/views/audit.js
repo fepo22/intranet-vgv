@@ -68,7 +68,7 @@ export function renderAudit() {
   const requestRows = state.requests.map((request) => {
     const purchaseOrder = state.purchaseOrders.find((item) => item.id === request.purchaseOrderId);
     const sourceReference = request.type === "Abastecimiento"
-      ? request.purchaseOrderNumber || request.purchaseOrderSnapshot?.number || purchaseOrder?.number || request.captureMode || "Solicitud independiente · demo"
+      ? request.purchaseOrderNumber || request.purchaseOrderSnapshot?.number || purchaseOrder?.number || request.captureMode || "Solicitud independiente"
       : request.nvId || "NV sin referencia";
     return `<tr data-search-row data-status="${escapeHtml(request.status)}">
       <td><button class="link-button" data-action="view-request" data-id="${escapeHtml(request.id)}">${escapeHtml(request.id)}</button></td>
@@ -83,7 +83,7 @@ export function renderAudit() {
   });
   const rows = state.audit.map((entry) => `<tr data-search-row>
     <td>${escapeHtml(entry.date)}</td><td>${escapeHtml(entry.user)}</td><td><span class="table-primary">${escapeHtml(entry.action)}</span></td>
-    <td>${escapeHtml(entry.entity)}</td><td>${escapeHtml(entry.detail)}</td><td>${badge("Demostración", "neutral")}</td>
+    <td>${escapeHtml(entry.entity)}</td><td>${escapeHtml(entry.detail)}</td>    <td>${badge("Operativo", "neutral")}</td>
   </tr>`);
   return `
     ${pageHeading("Módulo N · Trazabilidad", "Historial y auditoría", "Importaciones de Compudata registradas en el servidor y eventos visuales de esta sesión.")}
@@ -94,7 +94,6 @@ export function renderAudit() {
       ${dataTable(["Identificador", "Tipo", "Referencia (opcional)", "Área de origen", "Creador", "Creada", "Estado", "Planificación"], requestRows, "No hay solicitudes.")}
     </section>
     <section class="panel">
-      ${sectionHeader("Eventos recientes", "Cambios ficticios de solicitudes, recursos, documentos y entregas.", searchBar("Buscar actor, acción o entidad"))}
       ${dataTable(["Fecha y hora", "Usuario", "Acción", "Entidad", "Detalle", "Origen"], rows, "Aún no hay eventos registrados.")}
     </section>
   `;

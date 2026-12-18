@@ -11,7 +11,7 @@ export function renderIncidents() {
     <td>${badge(incident.status)}</td><td>${incident.evidence ? `<span class="file-reference">${escapeHtml(incident.evidence)}</span>` : '<span class="muted">Sin archivo</span>'}</td>
   </tr>`);
   return `
-    ${pageHeading("Módulo L · Seguimiento", "Incidencias y evidencias", "Registros ficticios para demostrar seguimiento operativo.", canCreate ? button("Registrar incidencia", "new-incident", "primary") : "")}
+    ${pageHeading("Módulo L · Seguimiento", "Incidencias y evidencias", "Seguimiento operativo de incidencias.", canCreate ? button("Registrar incidencia", "new-incident", "primary") : "")}
     <section class="panel">
       ${sectionHeader("Incidencias", "Las categorías, severidad y SLA no se presuponen.", searchBar("Buscar incidencia, recorrido o descripción"))}
       ${dataTable(["Incidencia / fecha", "Tipo", "Planificación", "Guía", "Descripción", "Estado", "Evidencia"], rows, "No hay incidencias.")}

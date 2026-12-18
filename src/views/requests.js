@@ -136,7 +136,7 @@ export function renderRequestDetail(requestId) {
        <div class="detail-item"><small>Fecha / estado de Nota de Venta</small><strong>${escapeHtml(note?.date || note?.issueDate || "—")} · ${escapeHtml(note?.status || "—")}</strong></div>`
     : `<div class="detail-item"><small>Necesidad / tipo de operación</small><strong>${escapeHtml(request.supplyType || "Pendiente de definición")} · ${escapeHtml(request.operationType || "Pendiente de definición")}</strong></div>
        <div class="detail-item"><small>Origen / destino</small><strong>${escapeHtml(request.originLocation || "—")} → ${escapeHtml(request.destination || "—")}</strong></div>
-       <div class="detail-item"><small>OC opcional / proveedor</small><strong>${escapeHtml(request.purchaseOrderNumber || request.purchaseOrderSnapshot?.number || request.captureMode || "Solicitud independiente · demo")} · ${escapeHtml(request.supplier || request.purchaseOrderSnapshot?.supplier || "—")}</strong></div>
+       <div class="detail-item"><small>OC opcional / proveedor</small><strong>${escapeHtml(request.purchaseOrderNumber || request.purchaseOrderSnapshot?.number || request.captureMode || "Solicitud independiente")} · ${escapeHtml(request.supplier || request.purchaseOrderSnapshot?.supplier || "—")}</strong></div>
        <div class="detail-item"><small>Proveedor RUT</small><strong>${escapeHtml(request.supplierRut || purchaseOrder?.supplierRut || "—")}</strong></div>
        <div class="detail-item"><small>Emisión / vencimiento de OC</small><strong>${escapeHtml(purchaseOrder?.issueDate || "—")} · ${escapeHtml(purchaseOrder?.expiryDate || "—")}</strong></div>
        <div class="detail-item"><small>Solicitante</small><strong>${escapeHtml(purchaseOrder?.requester || request.createdBy || "—")}</strong></div>
@@ -195,7 +195,7 @@ export function renderQuotationDetail(quotationId) {
   if (!quotation) return `<div class="empty-state">No se encontró la cotización.</div>`;
   return `
     <div class="detail-grid">
-      <div class="detail-item"><small>N° COTI · demo</small><strong>${escapeHtml(quotation.id)}</strong></div>
+      <div class="detail-item"><small>N° COTI</small><strong>${escapeHtml(quotation.id)}</strong></div>
       <div class="detail-item"><small>Fecha emisión / validez</small><strong>${escapeHtml(quotation.issueDate)} · ${escapeHtml(quotation.validity)}</strong></div>
       <div class="detail-item"><small>Cliente / RUT cliente</small><strong>${escapeHtml(quotation.client)} · ${escapeHtml(quotation.clientRut)}</strong></div>
       <div class="detail-item"><small>Estado</small><strong>${escapeHtml(quotation.status)}</strong></div>
@@ -203,7 +203,7 @@ export function renderQuotationDetail(quotationId) {
       <div class="detail-item"><small>Teléfono / forma de pago</small><strong>${escapeHtml(quotation.phone)} · ${escapeHtml(quotation.paymentMethod)}</strong></div>
       <div class="detail-item"><small>Total</small><strong>${escapeHtml(quotation.total)}</strong></div>
     </div>
-    <div class="form-note">Cotización ficticia para demostrar la consulta de antecedentes. No se establece relación con una Nota de Venta ni se consulta Compudata.</div>
+    <div class="form-note">Antecedente comercial registrado. No se establece relación automática con una Nota de Venta ni se consulta Compudata en tiempo real.</div>
   `;
 }
 
@@ -289,8 +289,7 @@ export function renderRequests() {
       ${dataTable(["Nota de Venta", "Cliente / RUT", "N° Ord. compra", "Vendedor", "Fecha", "Estado", "Detalle productos", "Seguimiento", "Acciones"], noteRows, state.salesSource.status === "loading" ? "Cargando pendientes…" : "No hay Notas de Venta cargadas.")}
     </section>
     <section class="panel">
-      ${sectionHeader("Cotizaciones · antecedentes de demostración", "Excel usado solo para reconocer campos; no se infiere una asociación con Notas de Venta.", searchBar("Buscar cotización, cliente o RUT"))}
-      ${dataTable(["N° COTI", "Cliente / RUT", "Fecha emisión", "Validez", "Estado", "Cotizado por", "Acciones"], quotationRows, "No hay cotizaciones de demostración.")}
+      ${sectionHeader("Cotizaciones · antecedentes comerciales", "Antecedentes disponibles para consulta; no se infiere una asociación automática con Notas de Venta.", searchBar("Buscar cotización, cliente o RUT"))}
     </section>
   `;
 }

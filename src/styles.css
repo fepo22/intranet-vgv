@@ -130,9 +130,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .nav-code, .nav-future { color: #83a394; font-size: 9px; }
 .nav-future { padding: 3px 6px; border-radius: 20px; color: #c6d9cd; background: rgba(255,255,255,.1); font-size: 8px; }
 .sidebar-footer { padding: 8px 4px 0; border-top: 1px solid rgba(238,247,241,.12); }
-.demo-note { display: flex; align-items: flex-start; gap: 9px; padding: 9px 8px; color: #b4c9bd; }
-.demo-note > span { display: grid; width: 17px; height: 17px; place-items: center; border: 1px solid #769985; border-radius: 50%; color: #bdd9c7; font-size: 10px; }
-.demo-note p { margin: 0; font-size: 10px; line-height: 1.5; }
+.workspace-note { display: flex; align-items: flex-start; gap: 9px; padding: 9px 8px; color: #b4c9bd; }
+.workspace-note > span { display: grid; width: 17px; height: 17px; place-items: center; border: 1px solid #769985; border-radius: 50%; color: #bdd9c7; font-size: 10px; }
+.workspace-note p { margin: 0; font-size: 10px; line-height: 1.5; }
 .sidebar-version { display: flex; justify-content: space-between; padding: 10px 8px 2px; color: #86a697; font-size: 10px; }
 .sidebar-version span { color: #c7d8ce; }
 .sidebar-close, .menu-toggle, .sidebar-backdrop { display: none; }
@@ -316,8 +316,8 @@ h1, h2, h3, p { margin-top: 0; }
 .flow-step__text small { color: #8d9992; font-size: 9px; line-height: 1.4; }
 .flow-step__arrow { position: absolute; top: 15px; right: -8px; z-index: 1; color: #a8b8ad; }
 .dashboard-footnote { margin-top: 11px; color: #94a198; font-size: 9px; }
-.demo-pill { display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px; border: 1px solid #e1ebe4; border-radius: 999px; color: #55705f; background: #f8fbf8; font-size: 10px; font-weight: 600; white-space: nowrap; }
-.demo-pill .status-dot { width: 6px; height: 6px; flex-basis: 6px; }
+.operation-pill { display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px; border: 1px solid #e1ebe4; border-radius: 999px; color: #55705f; background: #f8fbf8; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.operation-pill .status-dot { width: 6px; height: 6px; flex-basis: 6px; }
 
 .role-list, .detail-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag { display: inline-block; padding: 4px 7px; border-radius: 5px; color: #536b5c; background: #eef4ef; font-size: 9px; }

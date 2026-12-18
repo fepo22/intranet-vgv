@@ -65,8 +65,8 @@ export function routesForRole(role) {
   if (role === "Gerencia") return new Set(ids);
   if (role === "Comercial") return new Set(["commercial-dashboard", "commercial-requests"]);
   if (role === "Abastecimiento") return new Set(["supply-dashboard", "inventory", "supply-requests"]);
-  if (role === "Logistica") return new Set(["dashboard", "planning-inbox", "validation", "assignments", "stops", "guides", "plans", "deliveries", "incidents"]);
-  if (role === "Facturacion") return new Set(["guides", "plans"]);
+  if (role === "Logística") return new Set(["dashboard", "planning-inbox", "validation", "assignments", "stops", "guides", "plans", "deliveries", "incidents"]);
+  if (role === "Facturación") return new Set(["guides", "plans"]);
   if (role === "Conductor") return new Set(["driver", "deliveries"]);
   if (role === "Administrativo") return new Set(["users", "vehicles", "drivers", "maintenance", "audit", "gps"]);
   return new Set();
@@ -123,6 +123,7 @@ export function toggleNavGroup(section) {
   else collapsedGroups.add(section);
 }
 
+export function renderShell(route, content, toast = "", adminUsername = "", activeRole = "Gerencia") {
   let navigation = getNavigation();
   const allowedRoutes = routesForRole(activeRole);
   navigation = navigation
@@ -159,11 +160,11 @@ export function toggleNavGroup(section) {
           <div class="brand__text"><strong>Intranet VGV</strong><small>Gestión logística</small></div>
           <button class="icon-button sidebar-close" type="button" data-action="close-sidebar" aria-label="Cerrar menú">${icon("menu")}</button>
         </div>
-        <div class="workspace-chip"><span class="status-dot"></span><span>Entorno de demostración</span></div>
+        <div class="workspace-chip"><span class="status-dot"></span><span>Entorno operativo</span></div>
         <nav class="main-nav" aria-label="Navegación principal">${nav}</nav>
         <div class="sidebar-footer">
-          <div class="demo-note"><span>i</span><p>Operación de demostración.<br>Inventario, NV y OC: informes de Compudata importados en MySQL VGV.<br>Sin conexión directa a Compudata.</p></div>
-          <button class="nav-reset" type="button" data-action="reset-nav-order" title="Restablecer el orden del menú">Restablecer orden del menú</button><div class="sidebar-version">Prototipo navegable <span>v0.1</span></div>
+          <div class="workspace-note"><span>i</span><p>Operación VGV.<br>Inventario, NV y OC: informes de Compudata importados en MySQL VGV.<br>Sin conexión directa a Compudata.</p></div>
+          <button class="nav-reset" type="button" data-action="reset-nav-order" title="Restablecer el orden del menú">Restablecer orden del menú</button><div class="sidebar-version">Intranet VGV <span>v1.0</span></div>
         </div>
       </aside>
 
@@ -179,11 +180,12 @@ export function toggleNavGroup(section) {
               <div class="avatar">AD</div>
               <div class="user-chip__text"><strong>${escapeHtml(adminUsername || "Administrador")}</strong><small>Administrador</small></div>
             </div>
+            <button type="button" class="button button--secondary button--small" data-action="change-own-password">Cambiar contraseña</button>
             <button type="button" class="button button--secondary button--small" data-action="logout">Cerrar sesión</button>
           </div>
         </header>
         <main class="main-content" id="main-content">${content}</main>
-        <footer class="app-footer"><span>Intranet VGV · Prototipo de validación funcional</span><span>Sesión de administrador · Persistencia MySQL</span></footer>
+        <footer class="app-footer"><span>Intranet VGV</span><span>Sesión autenticada · Persistencia MySQL</span></footer>
       </div>
     </div>
     <div id="modal-root"></div>

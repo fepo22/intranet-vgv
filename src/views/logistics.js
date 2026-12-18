@@ -73,7 +73,7 @@ export function renderValidationForm(requestId) {
   return `
     <form class="stack-form" data-form="validation" data-request-id="${request.id}">
       <div class="form-context"><span class="context-id">${escapeHtml(request.id)}</span><strong>${escapeHtml(request.client)}</strong><small>NV ${escapeHtml(request.nvId)}</small></div>
-      <div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>La validación es por material</strong><p>La cantidad no disponible queda fuera de esta guía. El prototipo no genera otra solicitud ni reserva cantidades.</p></div></div>
+      <div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>La validación es por material</strong><p>La cantidad no disponible queda fuera de esta guía.</p></div></div>
       <div class="validation-lines">
         ${request.lines.map((line) => {
           const stock = getLineStock(request, line);
@@ -179,10 +179,10 @@ export function renderStops() {
   });
   return `
     ${pageHeading("Módulo G · Recorrido", "Puntos de retiro y entrega", "Paradas y secuencia dentro de la planificación; no se crea una ruta separada.", canEdit ? button("Agregar punto", "new-stop", "primary") : "")}
-    ${notice("Puntos de recorrido", "Los puntos de retiro y entrega pertenecen a la planificación. La captura de retiro completa/parcial requiere fotografía en esta demostración.", "info")}
+    ${notice("Puntos de recorrido", "Los puntos de retiro y entrega pertenecen a la planificación.", "info")}
     <section class="panel">
-      ${sectionHeader("Secuencia de puntos", "Vista agregada de las planificaciones ficticias.", searchBar("Buscar parada, planificación o dirección"))}
-      ${dataTable(["Punto", "Tipo", "Planificación", "Dirección ficticia", "Estado", "Acción"], rows, "No hay puntos registrados.")}
+      ${sectionHeader("Secuencia de puntos", "Vista agregada de las planificaciones.", searchBar("Buscar parada, planificación o dirección"))}
+      ${dataTable(["Punto", "Tipo", "Planificación", "Dirección", "Estado", "Acción"], rows, "No hay puntos registrados.")}
     </section>
   `;
 }
@@ -195,8 +195,8 @@ export function renderStopForm(planId = "") {
       <div class="form-grid">
         <label class="field field--full"><span>Planificación</span><select name="planId" required>${plans}</select></label>
         <label class="field"><span>Tipo de punto</span><select name="type"><option>Retiro</option><option>Entrega</option></select></label>
-        <label class="field"><span>Proveedor / cliente</span><input name="name" required placeholder="Nombre ficticio"></label>
-        <label class="field field--full"><span>Dirección o destino</span><input name="address" required placeholder="Dirección de demostración"></label>
+        <label class="field"><span>Proveedor / cliente</span><input name="name" required placeholder="Nombre"></label>
+        <label class="field field--full"><span>Dirección o destino</span><input name="address" required placeholder="Dirección o destino"></label>
       </div>
       <div class="form-note">La secuencia se asigna al final de los puntos existentes. Reglas de edición durante ejecución siguen pendientes.</div>
       <div class="modal-actions"><button class="button button--secondary" type="button" data-action="close-modal">Cancelar</button><button class="button button--primary" type="submit">Agregar punto</button></div>
