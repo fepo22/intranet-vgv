@@ -60,6 +60,18 @@ const defaultNavigation = [
   ] }
 ];
 
+export function routesForRole(role) {
+  const ids = defaultNavigation.flatMap((group) => group.items.map((item) => item.id));
+  if (role === "Gerencia") return new Set(ids);
+  if (role === "Comercial") return new Set(["commercial-dashboard", "commercial-requests"]);
+  if (role === "Abastecimiento") return new Set(["supply-dashboard", "inventory", "supply-requests"]);
+  if (role === "Logistica") return new Set(["dashboard", "planning-inbox", "validation", "assignments", "stops", "guides", "plans", "deliveries", "incidents"]);
+  if (role === "Facturacion") return new Set(["guides", "plans"]);
+  if (role === "Conductor") return new Set(["driver", "deliveries"]);
+  if (role === "Administrativo") return new Set(["users", "vehicles", "drivers", "maintenance", "audit", "gps"]);
+  return new Set();
+}
+
 const ORDER_KEY = "apptms.navOrder";
 const readOrder = () => {
   try {
@@ -111,13 +123,14 @@ export function toggleNavGroup(section) {
   else collapsedGroups.add(section);
 }
 
-export function renderShell(route, content, toast = "", adminUsername = "", activeRole = "Gerencia") {
   let navigation = getNavigation();
-  if (activeRole === "Comercial") {
-    navigation = navigation.filter((group) => group.section === "Comercial");
-  } else if (activeRole === "Abastecimiento") {
-    navigation = navigation.filter((group) => group.section === "Abastecimiento");
-  }
+  const allowedRoutes = routesForRole(activeRole);
+  navigation = navigation
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => allowedRoutes.has(item.id)),
+    }))
+    .filter((group) => group.items.length);
   const nav = navigation.map((group) => {
     const hasActive = group.items.some((item) => item.id === route);
     const collapsed = collapsedGroups.has(group.section) && !hasActive;

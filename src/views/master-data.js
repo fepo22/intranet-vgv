@@ -13,7 +13,7 @@ export function renderUsers() {
   </tr>`);
   return `
     ${pageHeading("Módulo A · Gestión", "Usuarios, roles y permisos", "Cuentas ficticias para explorar perfiles múltiples y acceso por rol.")}
-    <div class="notice notice--info"><span class="notice__symbol">i</span><div><strong>Perfil visual de demostración</strong><p>El selector superior cambia el perfil mostrado; no implementa autenticación ni aplica permisos reales.</p></div></div>
+    <div class="notice notice--info"><span class="notice__symbol">i</span><div><strong>Gestión de usuarios</strong><p>El acceso se determina por el rol guardado en la cuenta autenticada.</p></div></div>
     <section class="panel">
       ${sectionHeader("Cuentas registradas", "La matriz de permisos efectivos continúa pendiente de aprobación.", searchBar("Buscar usuario, correo o rol"))}
       ${dataTable(["Usuario", "Correo de demostración", "Roles", "Estado", "Acceso"], rows, "No hay usuarios.")}

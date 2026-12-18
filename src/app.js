@@ -1,5 +1,5 @@
 import { getState, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp } from "./data/store.js";
-import { renderShell, toggleNavGroup, moveNavItem, resetNavOrder } from "./components/layout.js";
+import { renderShell, routesForRole, toggleNavGroup, moveNavItem, resetNavOrder } from "./components/layout.js";
 import { escapeHtml } from "./components/ui.js";
 import { renderDashboard, renderCommercialDashboard, renderSupplyDashboard, renderAgingDetail, agingTitle, agingCsv } from "./views/dashboard.js";
 import { renderDrivers, renderUsers, renderVehicles } from "./views/master-data.js";
@@ -63,6 +63,24 @@ function renderApp() {
     return;
   }
   const route = currentRoute();
+  const allowedRoutes = routesForRole(getState().activeRole);
+  if (!allowedRoutes.has(route)) {
+    const fallback = getState().activeRole === "Comercial"
+      ? "commercial-dashboard"
+      : getState().activeRole === "Abastecimiento"
+        ? "supply-dashboard"
+        : getState().activeRole === "Logistica"
+          ? "planning-inbox"
+          : getState().activeRole === "Facturacion"
+            ? "guides"
+            : getState().activeRole === "Conductor"
+              ? "driver"
+              : getState().activeRole === "Administrativo"
+                ? "users"
+                : "dashboard";
+    window.location.replace("#/" + fallback);
+    return;
+  }
   const view = routeViews[route] || renderDashboard;
   document.getElementById("app").innerHTML = renderShell(route, view(), toastMessage, adminSession.username, getState().activeRole);
 }
@@ -1104,7 +1122,9 @@ async function restoreAdminApp(admin, expiresInSeconds) {
     sessionLifetime * 1000
   );
   setActiveUserName(admin.username);
-  if (typeof admin.role === "string" && ["Gerencia", "Comercial", "Abastecimiento"].includes(admin.role)) {
+  if (typeof admin.role === "string" && [
+    "Gerencia", "Comercial", "Abastecimiento", "Logistica", "Facturacion", "Conductor", "Administrativo",
+  ].includes(admin.role)) {
     setActiveRole(admin.role);
   }
   if (getState().activeRole === "Comercial" && (!window.location.hash || currentRoute() === "dashboard")) {
