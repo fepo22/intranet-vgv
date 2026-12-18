@@ -26,6 +26,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import gzip
 from dataclasses import dataclass
 from typing import Callable
 
@@ -40,7 +41,7 @@ ENDPOINTS = {
     "ordenes-compra": "/api/integraciones/extractor/ordenes-compra",
 }
 STATUS_ENDPOINT = "/api/integraciones/extractor/estado"
-RETRYABLE_STATUS = {408, 425, 429, 500, 502, 503, 504}
+RETRYABLE_STATUS = {406, 408, 425, 429, 500, 502, 503, 504}
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 MAX_RESPONSE_BYTES = 1_000_000
 
@@ -185,9 +186,11 @@ class VgvApiClient:
     def __repr__(self) -> str:
         return f"VgvApiClient(base_url={self.config.base_url!r}, token=***)"
 
-    def send_report(self, report_type: str, body: bytes, idempotency_key: str, *, gzip_encoded: bool = True) -> ApiResult:
+    def send_report(self, report_type: str, body: bytes, idempotency_key: str, *, gzip_encoded: bool = False) -> ApiResult:
         if report_type not in ENDPOINTS:
             raise ValueError(f"Tipo de reporte desconocido: {report_type}")
+        if not gzip_encoded and body.startswith(b"\x1f\x8b"):
+            body = gzip.decompress(body)
         headers = {"Content-Type": "application/json", "Idempotency-Key": idempotency_key}
         if gzip_encoded:
             headers["Content-Encoding"] = "gzip"
@@ -237,6 +240,8 @@ class VgvApiClient:
     @staticmethod
     def _classify(status: int, payload: dict) -> ApiResult:
         message = str(payload.get("error") or f"HTTP {status}")
+        if payload.get("success") is True and payload.get("status") in ("imported", "duplicate"):
+            return ApiResult(status, payload)
         if 200 <= status < 300:
             if payload.get("success") is not True:
                 raise ApiRejected(f"Respuesta inesperada de la API: {message}", status=status, body=payload)

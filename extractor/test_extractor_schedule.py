@@ -142,6 +142,31 @@ class ScheduledReportTests(unittest.TestCase):
         self.client.send_report.assert_called_once()
         desktop.assert_not_called()
 
+    def test_rejected_api_result_does_not_mark_schedule_success(self):
+        state = ReportScheduleState(self.root, "stock")
+        desktop = MagicMock()
+        path = self.root / "report.xls"
+        path.write_bytes(b"fixture")
+
+        def export(*args, importer):
+            importer(path)
+            return path
+
+        self.client.send_report.return_value = ApiResult(422, {"status": "rejected", "received": 1, "rejected": 1})
+        with (
+            patch("stock_robot.generate_and_import", side_effect=export),
+            patch("stock_robot.report_sync.process_export"),
+            patch("stock_robot.report_sync.Outbox.flush", return_value={"stock": "rejected"}),
+            patch("compudata_desktop.DesktopLease"),
+        ):
+            run_api_report(
+                self.outbox, self.root, desktop, report_type="stock", pending_from=date(2026, 1, 1),
+                oc_from=date(2026, 1, 1), interval=240 * 60, scheduled_slot=self.slot,
+                schedule_state=state, schedule_config=config(), force=True,
+                client_factory=lambda: self.client,
+            )
+        self.assertNotIn("last_success_slot", state.data)
+
 
 if __name__ == "__main__":
     unittest.main()

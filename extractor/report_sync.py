@@ -372,6 +372,51 @@ class Outbox:
                 continue
             except ApiUnavailable as error:
                 LOG.warning("%s queda pendiente de envío: %s", current_type, error)
+                if error.status == 406:
+                    try:
+                        payload = json.loads(gzip.decompress(item.read_bytes()).decode("utf-8"))
+                        state = client.status()
+                        confirmed = state.body.get("reports", {}).get(current_type, {}).get("lastSuccess")
+                        if (
+                            isinstance(confirmed, dict)
+                            and confirmed.get("status") in ("imported", "duplicate")
+                            and confirmed.get("extractionId") == payload.get("extraction_id")
+                        ):
+                            body = {
+                                "success": True,
+                                "report_type": current_type,
+                                "status": confirmed.get("status"),
+                                "duplicate": confirmed.get("status") == "duplicate",
+                                "received": confirmed.get("received"),
+                                "inserted": confirmed.get("inserted"),
+                                "updated": confirmed.get("updated"),
+                                "removed": confirmed.get("removed"),
+                                "rejected": confirmed.get("rejected"),
+                                "import_id": confirmed.get("importId"),
+                                "data_import_id": confirmed.get("dataImportId"),
+                            }
+                            self._record_delivery(current_type, key, body, error.status)
+                            self.state.record(current_type, "last_import_success", {
+                                "at": iso_utc(utc_now()),
+                                "import_id": body["import_id"],
+                                "status": body["status"],
+                                "received": body["received"],
+                                "inserted": body["inserted"],
+                                "updated": body["updated"],
+                                "removed": body["removed"],
+                                "rejected": body["rejected"],
+                                "duplicate": body["duplicate"],
+                            })
+                            self.state.record(current_type, "last_error", None)
+                            self._move(item, "sent", current_type, {"status": error.status, "response": body})
+                            results[current_type] = str(body["status"])
+                            LOG.info(
+                                "API %s reconciliada por estado | extracción=%s estado=%s",
+                                current_type, payload.get("extraction_id"), body["status"],
+                            )
+                            continue
+                    except (ApiError, OSError, ValueError, json.JSONDecodeError):
+                        pass
                 self.state.error(current_type, "envio", str(error))
                 results[current_type] = "pending"
                 continue

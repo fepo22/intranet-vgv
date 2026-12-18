@@ -264,7 +264,8 @@ def run_api_report(
         if not force:
             # Si se interrumpió el proceso después de guardar el XLS validado, no se vuelve a extraer.
             if _validated_in_slot(outbox, report_type, scheduled_slot, now):
-                if schedule_state.data.get("last_success_slot") != scheduled_slot.isoformat(timespec="minutes"):
+                imported = results.get(report_type) in ("imported", "duplicate")
+                if imported and schedule_state.data.get("last_success_slot") != scheduled_slot.isoformat(timespec="minutes"):
                     schedule_state.record_success(scheduled_slot, now)
                     LOG.info("%s: turno recuperado desde el estado de la última extracción validada.", report_type)
                 return results
@@ -321,9 +322,16 @@ def run_api_report(
             outbox.state.error(report_type, "extraccion", str(error))
             raise
 
-        if recovered is None or force or _validated_in_slot(outbox, report_type, scheduled_slot, datetime.now()):
-            schedule_state.record_success(scheduled_slot, datetime.now())
         results.update(outbox.flush(client_factory, report_type))
+        if (
+            results.get(report_type) in ("imported", "duplicate")
+            and (
+                recovered is None
+                or force
+                or _validated_in_slot(outbox, report_type, scheduled_slot, datetime.now())
+            )
+        ):
+            schedule_state.record_success(scheduled_slot, datetime.now())
         return results
 
 

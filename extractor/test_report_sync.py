@@ -16,7 +16,7 @@ import report_sync
 from pending_import import PendingLine
 from stock_import import StockRow
 from stock_robot import run_api_cycle
-from vgv_api_client import ApiAuthError, ApiConfig, ApiRejected, ApiUnavailable, VgvApiClient, read_token
+from vgv_api_client import ApiAuthError, ApiConfig, ApiRejected, ApiResult, ApiUnavailable, VgvApiClient, read_token
 
 
 TOKEN = "vgvx_0123456789ab." + "A" * 43
@@ -67,7 +67,7 @@ class ApiClientTests(unittest.TestCase):
         with self.assertRaises(ApiAuthError):
             read_token({"VGV_EXTRACTOR_TOKEN": "secreto"})
 
-    def test_sends_bearer_idempotency_and_gzip_headers_without_exposing_token(self):
+    def test_sends_bearer_idempotency_and_plain_json_without_exposing_token(self):
         opener = MagicMock(return_value=FakeResponse(200, {"success": True, "status": "imported"}))
         client = VgvApiClient(self.config(), TOKEN, opener=opener, sleep=lambda _: None)
         result = client.send_report("stock", b"gz", "k" * 64)
@@ -75,7 +75,7 @@ class ApiClientTests(unittest.TestCase):
         self.assertEqual(request.full_url, "https://api.example/api/integraciones/extractor/stock")
         self.assertEqual(request.get_header("Authorization"), f"Bearer {TOKEN}")
         self.assertEqual(request.get_header("Idempotency-key"), "k" * 64)
-        self.assertEqual(request.get_header("Content-encoding"), "gzip")
+        self.assertIsNone(request.get_header("Content-encoding"))
         self.assertEqual(result.import_status, "imported")
         self.assertNotIn(TOKEN, repr(client))
 
@@ -109,6 +109,26 @@ class ApiClientTests(unittest.TestCase):
             with self.assertRaises(expected):
                 client.send_report("stock", b"x", "k" * 64)
             self.assertEqual(opener.call_count, 1)
+
+    def test_imported_body_is_accepted_even_with_inconsistent_http_status(self):
+        opener = MagicMock(side_effect=http_error(402, {
+            "success": True,
+            "report_type": "stock",
+            "status": "imported",
+            "received": 30476,
+            "inserted": 30476,
+        }))
+        client = VgvApiClient(self.config(), TOKEN, opener=opener, sleep=lambda _: None)
+        result = client.send_report("stock", b"x", "k" * 64)
+        self.assertEqual(result.status, 402)
+        self.assertEqual(result.import_status, "imported")
+
+    def test_no_json_not_acceptable_response_is_retryable(self):
+        opener = MagicMock(side_effect=http_error(406, {"error": "Respuesta no JSON."}))
+        client = VgvApiClient(self.config(attempts=1), TOKEN, opener=opener, sleep=lambda _: None)
+        with self.assertRaises(ApiUnavailable):
+            client.send_report("notas-venta", b"x", "k" * 64)
+        self.assertEqual(opener.call_count, 1)
 
 
 class OutboxTests(unittest.TestCase):
@@ -213,6 +233,36 @@ class OutboxTests(unittest.TestCase):
         self.assertEqual(state["last_send_success"]["import_id"], "uid")
         self.assertEqual(state["last_import_success"]["inserted"], 1)
         self.assertIsNone(state["last_error"])
+
+    def test_http_406_reconciles_with_matching_api_last_success(self):
+        payload = report_sync.build_payload(
+            "notas-venta",
+            FakeExport(
+                self.xls,
+                datetime(2026, 12, 14),
+                "b" * 64,
+                (),
+            ),
+            issued_range=(date(2026, 1, 1), date(2026, 12, 14)),
+            extraction_id="ext_nv_123456",
+        )
+        item = self.outbox.enqueue("notas-venta", payload)
+        client = MagicMock()
+        client.send_report.side_effect = ApiUnavailable("Respuesta no JSON.", status=406)
+        client.status.return_value = ApiResult(200, {"success": True, "reports": {
+            "notas-venta": {"lastSuccess": {
+                "status": "imported",
+                "extractionId": "ext_nv_123456",
+                "importId": "uid-nv",
+                "received": 1889,
+                "inserted": 1889,
+                "updated": 0,
+                "removed": 0,
+                "rejected": 0,
+            }},
+        }})
+        self.assertEqual(self.outbox.flush(lambda: client, "notas-venta"), {"notas-venta": "imported"})
+        self.assertFalse(item.exists())
 
     def test_rejected_report_is_moved_aside_and_auth_error_keeps_it(self):
         item = self.outbox.enqueue("stock", report_sync.build_payload("stock", self.export()))
