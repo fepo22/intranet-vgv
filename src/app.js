@@ -206,6 +206,7 @@ function navigate(route) {
     return;
   }
   window.location.hash = `/${route}`;
+  document.body.classList.remove("nav-open");
 }
 
 function showToast(message) {

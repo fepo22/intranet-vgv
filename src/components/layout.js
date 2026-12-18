@@ -135,10 +135,11 @@ export function renderShell(route, content, toast = "", adminUsername = "", acti
   const nav = navigation.map((group) => {
     const hasActive = group.items.some((item) => item.id === route);
     const collapsed = collapsedGroups.has(group.section) && !hasActive;
+    const groupId = `nav-group-${group.section.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
     return `
     <div class="nav-group ${collapsed ? "is-collapsed" : ""}" data-drop-group="${escapeHtml(group.section)}">
-      <button class="nav-group__label" type="button" draggable="true" data-drag-group="${escapeHtml(group.section)}" data-nav-toggle="${escapeHtml(group.section)}" aria-expanded="${collapsed ? "false" : "true"}"><span>${escapeHtml(group.section)}</span><span class="nav-group__chevron">⌄</span></button>
-      <div class="nav-group__items">
+      <button class="nav-group__label" type="button" draggable="true" data-drag-group="${escapeHtml(group.section)}" data-nav-toggle="${escapeHtml(group.section)}" aria-expanded="${collapsed ? "false" : "true"}" aria-controls="${groupId}"><span>${escapeHtml(group.section)}</span><span class="nav-group__chevron">⌄</span></button>
+      <div class="nav-group__items" id="${groupId}">
       ${group.items.map((item) => `
         <button class="nav-link ${route === item.id ? "is-active" : ""}" type="button" draggable="true" data-drag-item="${item.id}" data-item-group="${escapeHtml(group.section)}" data-route="${item.id}">
           ${icon(item.icon)}
