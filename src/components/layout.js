@@ -109,7 +109,7 @@ export function toggleNavGroup(section) {
   else collapsedGroups.add(section);
 }
 
-export function renderShell(route, content, toast = "", adminUsername = "") {
+export function renderShell(route, content, toast = "", adminUsername = "", activeRole = "Gerencia") {
   const navigation = getNavigation();
   const nav = navigation.map((group) => {
     const hasActive = group.items.some((item) => item.id === route);
@@ -155,6 +155,12 @@ export function renderShell(route, content, toast = "", adminUsername = "") {
           </div>
           <div class="topbar__right">
             <div class="topbar-divider"></div>
+            <label class="role-selector">
+              <span>Perfil</span>
+              <select data-role-selector aria-label="Perfil del dashboard">
+                ${["Gerencia", "Comercial", "Abastecimiento"].map((role) => `<option value="${role}" ${role === activeRole ? "selected" : ""}>${role}</option>`).join("")}
+              </select>
+            </label>
             <div class="user-chip">
               <div class="avatar">AD</div>
               <div class="user-chip__text"><strong>${escapeHtml(adminUsername || "Administrador")}</strong><small>Administrador</small></div>

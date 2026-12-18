@@ -1,4 +1,4 @@
-import { getState, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp } from "./data/store.js";
+import { getState, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp } from "./data/store.js";
 import { renderShell, toggleNavGroup, moveNavItem, resetNavOrder } from "./components/layout.js";
 import { escapeHtml } from "./components/ui.js";
 import { renderDashboard, renderAgingDetail, agingTitle, agingCsv } from "./views/dashboard.js";
@@ -50,6 +50,7 @@ let adminSession = null;
 let authMessage = "";
 let loggingOut = false;
 let sessionTimer = null;
+const DEMO_ROLE_KEY = "apptms.activeRole";
 
 function currentRoute() {
   return window.location.hash.replace(/^#\/?/, "") || "dashboard";
@@ -62,7 +63,7 @@ function renderApp() {
   }
   const route = currentRoute();
   const view = routeViews[route] || renderDashboard;
-  document.getElementById("app").innerHTML = renderShell(route, view(), toastMessage, adminSession.username);
+  document.getElementById("app").innerHTML = renderShell(route, view(), toastMessage, adminSession.username, getState().activeRole);
 }
 
 function renderLogin(error = "") {
@@ -788,6 +789,14 @@ document.addEventListener("submit", (event) => {
 
 document.addEventListener("change", (event) => {
   const target = event.target;
+  if (target.matches("[data-role-selector]")) {
+    const role = target.value;
+    if (!["Gerencia", "Comercial", "Abastecimiento"].includes(role)) return;
+    setActiveRole(role);
+    localStorage.setItem(DEMO_ROLE_KEY, role);
+    navigate("dashboard");
+    return;
+  }
   if (target.matches("[data-maint-period]")) {
     setMaintenancePeriod(target.value);
     renderApp();
@@ -1102,6 +1111,10 @@ async function restoreAdminApp(admin, expiresInSeconds) {
     sessionLifetime * 1000
   );
   setActiveUserName(admin.username);
+  const savedRole = localStorage.getItem(DEMO_ROLE_KEY);
+  if (["Gerencia", "Comercial", "Abastecimiento"].includes(savedRole || "")) {
+    setActiveRole(savedRole);
+  }
   restoring = true;
   try {
     const response = await apiFetch("/api/estado");
