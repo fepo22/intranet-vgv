@@ -157,7 +157,7 @@ export function renderShell(route, content, toast = "", adminUsername = "", acti
       <aside class="sidebar" id="sidebar">
         <div class="brand">
           <div class="brand__mark"><span>V</span><span>G</span><span>V</span></div>
-          <div class="brand__text"><strong>Intranet VGV</strong><small>Gestión logística</small></div>
+          <div class="brand__text"><strong>Intranet VGV</strong><small>Operacional</small></div>
           <button class="icon-button sidebar-close" type="button" data-action="close-sidebar" aria-label="Cerrar menú">${icon("menu")}</button>
         </div>
         <div class="workspace-chip"><span class="status-dot"></span><span>Entorno operativo</span></div>
