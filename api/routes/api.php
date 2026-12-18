@@ -7,6 +7,7 @@ use Vgv\Intranet\Controllers\ExtractorController;
 use Vgv\Intranet\Controllers\StateController;
 use Vgv\Intranet\Controllers\StagingController;
 use Vgv\Intranet\Controllers\GpsController;
+use Vgv\Intranet\Controllers\UserAdminController;
 use Vgv\Intranet\Middleware\Auth;
 use Vgv\Intranet\Support\JsonResponse;
 
@@ -25,6 +26,34 @@ final class ApiRouter
             $admin = Auth::require($db);
             Auth::requireCsrf($db, $admin);
             (new AuthController())->logout($db);
+        }
+        if ($path === '/api/auth/forgot-password' && $method === 'POST') {
+            (new AuthController())->forgotPassword($db);
+        }
+        if ($path === '/api/auth/password' && $method === 'PUT') {
+            $admin = Auth::require($db);
+            Auth::requireCsrf($db, $admin);
+            (new AuthController())->changePassword($db);
+        }
+        if ($path === '/api/admin/users' && $method === 'GET') {
+            $admin = Auth::require($db);
+            (new UserAdminController())->list($db, $admin);
+        }
+        if ($path === '/api/admin/users' && $method === 'POST') {
+            $admin = Auth::require($db);
+            Auth::requireCsrf($db, $admin);
+            (new UserAdminController())->create($db, $admin);
+        }
+        if (preg_match('#^/api/admin/users/(\\d+)$#', $path, $matches)) {
+            $admin = Auth::require($db);
+            Auth::requireCsrf($db, $admin);
+            if ($method === 'PUT') (new UserAdminController())->update($db, $admin, (int)$matches[1]);
+            if ($method === 'DELETE') (new UserAdminController())->delete($db, $admin, (int)$matches[1]);
+        }
+        if (preg_match('#^/api/admin/users/(\\d+)/password$#', $path, $matches) && $method === 'PUT') {
+            $admin = Auth::require($db);
+            Auth::requireCsrf($db, $admin);
+            (new UserAdminController())->resetPassword($db, $admin, (int)$matches[1]);
         }
 
         $admin = null;
@@ -51,10 +80,12 @@ final class ApiRouter
             (new ExtractorController())->history($db);
         }
         if ($path === '/api/estado' && $method === 'GET') {
+            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento', 'Logística', 'Facturación', 'Conductor', 'Administrativo']);
             (new StateController())->get($db, $admin);
         }
         if ($path === '/api/estado' && $method === 'PUT') {
             Auth::requireCsrf($db, $admin);
+            Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo']);
             (new StateController())->put($db, $admin);
         }
         if ($path === '/api/stock' && $method === 'GET') {
@@ -97,6 +128,7 @@ final class ApiRouter
             (new StagingController())->oc($db, $admin);
         }
         if (str_starts_with($path, '/api/gps')) {
+            Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo', 'Facturación', 'Conductor']);
             if (in_array($method, ['POST','PUT','DELETE','PATCH'], true)) {
                 Auth::requireCsrf($db, $admin);
             }

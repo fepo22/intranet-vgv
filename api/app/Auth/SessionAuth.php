@@ -14,8 +14,8 @@ final class SessionAuth
         'Gerencia',
         'Comercial',
         'Abastecimiento',
-        'Logistica',
-        'Facturacion',
+        'Logística',
+        'Facturación',
         'Conductor',
         'Administrativo',
     ];
@@ -93,11 +93,11 @@ final class SessionAuth
     public static function findAdmin(PDO $db, string $token): ?array
     {
         $stmt = $db->prepare(
-            'SELECT a.id, a.username, a.role, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), s.expires_at) AS expires_in_seconds,
+            'SELECT a.id, a.username, a.email, a.full_name, a.role, a.active, a.must_change_password, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), s.expires_at) AS expires_in_seconds,
                     s.csrf_token_hash
              FROM apptms_admin_sessions s
              JOIN apptms_admins a ON a.id = s.admin_id
-             WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP()
+             WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP() AND a.active = 1
              LIMIT 1'
         );
         $stmt->execute([self::hashToken($token)]);

@@ -1,0 +1,16 @@
+CREATE TABLE IF NOT EXISTS apptms_drivers (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(40) NULL,
+  full_name VARCHAR(120) NOT NULL,
+  rut VARCHAR(20) NULL,
+  phone VARCHAR(40) NULL,
+  email VARCHAR(255) NULL,
+  account_id BIGINT UNSIGNED NULL,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_apptms_drivers_rut (rut),
+  UNIQUE KEY uq_apptms_drivers_email (email),
+  CONSTRAINT fk_apptms_drivers_account
+    FOREIGN KEY (account_id) REFERENCES apptms_admins(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

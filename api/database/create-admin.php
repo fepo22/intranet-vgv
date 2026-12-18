@@ -15,23 +15,29 @@ if (PHP_SAPI !== 'cli') {
 
 echo "Nombre de administrador: ";
 $username = trim((string)fgets(STDIN));
+echo "Correo electrónico: ";
+$email = strtolower(trim((string)fgets(STDIN)));
 echo "Nueva contraseña (mínimo 12 caracteres): ";
 $password = trim((string)fgets(STDIN));
 echo "Confirma la contraseña: ";
 $confirmation = trim((string)fgets(STDIN));
-echo "Rol (Gerencia, Comercial, Abastecimiento, Logistica, Facturacion, Conductor, Administrativo): ";
+echo "Rol (Gerencia, Comercial, Abastecimiento, Logística, Facturación, Conductor, Administrativo): ";
 $role = trim((string)fgets(STDIN));
 
 if ($username === '' || strlen($username) > 80) {
     fwrite(STDERR, "Nombre de administrador inválido.\n");
     exit(1);
 }
+if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+    fwrite(STDERR, "Correo electrónico inválido.\n");
+    exit(1);
+}
 if (strlen($password) < 12 || !hash_equals($password, $confirmation)) {
     fwrite(STDERR, "La contraseña no cumple el mínimo o no coincide.\n");
     exit(1);
 }
-if (!in_array($role, ['Gerencia', 'Comercial', 'Abastecimiento', 'Logistica', 'Facturacion', 'Conductor', 'Administrativo'], true)) {
-    fwrite(STDERR, "Rol inválido. Usa Gerencia, Comercial, Abastecimiento, Logistica, Facturacion, Conductor o Administrativo.\n");
+if (!in_array($role, ['Gerencia', 'Comercial', 'Abastecimiento', 'Logística', 'Facturación', 'Conductor', 'Administrativo'], true)) {
+    fwrite(STDERR, "Rol inválido. Usa Gerencia, Comercial, Abastecimiento, Logística, Facturación, Conductor o Administrativo.\n");
     exit(1);
 }
 
@@ -39,11 +45,12 @@ try {
     $db = databasePdo();
     $hash = PasswordVerifier::hashPassword($password);
     $stmt = $db->prepare(
-        'INSERT INTO apptms_admins (username, password_hash, role)
-         VALUES (?, ?, ?)
-         ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), role = VALUES(role)'
+        'INSERT INTO apptms_admins (username, email, full_name, password_hash, role, active)
+         VALUES (?, ?, ?, ?, ?, 1)
+         ON DUPLICATE KEY UPDATE username = VALUES(username), email = VALUES(email),
+             full_name = VALUES(full_name), password_hash = VALUES(password_hash), role = VALUES(role), active = 1'
     );
-    $stmt->execute([$username, $hash, $role]);
+    $stmt->execute([$username, $email, $username, $hash, $role]);
     echo "Administrador creado o actualizado.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, 'No se pudo crear el administrador: ' . $error->getMessage() . PHP_EOL);
