@@ -294,8 +294,101 @@ function commercialSummary(state) {
   `;
 }
 
+function supplySummary(state) {
+  const supplyRequests = state.requests.filter((item) => item.type === "Abastecimiento");
+  const pendingRequests = supplyRequests.filter((item) => !item.planId);
+  const stockReady = state.stock.status === "ok";
+  const ocReady = state.oc.status === "ok";
+  const items = stockReady ? Object.values(state.stock.items || {}) : [];
+  const productsWithStock = items.filter((item) =>
+    Object.values(item.stock || {}).some((quantity) => Number(quantity) > 0)
+  ).length;
+  const ocLines = ocReady ? (state.oc.lines || []) : [];
+  const ocCount = new Set(ocLines.map((line) => line.oc)).size;
+  const ocUnits = ocLines.reduce((sum, line) => sum + (Number(line.pending) || 0), 0);
+  const ocAmount = ocLines.reduce((sum, line) => sum + (Number(line.subtotal) || 0), 0);
+
+  const supplierTotals = new Map();
+  ocLines.forEach((line) => {
+    const name = line.supplier || "Sin proveedor";
+    const entry = supplierTotals.get(name) || { name, oc: new Set(), pending: 0, amount: 0 };
+    entry.oc.add(line.oc);
+    entry.pending += Number(line.pending) || 0;
+    entry.amount += Number(line.subtotal) || 0;
+    supplierTotals.set(name, entry);
+  });
+  const supplierRows = [...supplierTotals.values()]
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 6)
+    .map((entry) => `<tr>
+      <td><span class="table-primary">${escapeHtml(entry.name)}</span></td>
+      <td>${entry.oc.size}</td>
+      <td>${qty(entry.pending)} unidades</td>
+      <td>${clp(entry.amount)}</td>
+    </tr>`);
+
+  const coverage = getCommitmentVsStock();
+  const deficits = [...coverage]
+    .filter((row) => row.projected != null && row.projected < 0)
+    .sort((a, b) => a.projected - b.projected)
+    .slice(0, 8)
+    .map((row) => `<tr>
+      <td><span class="table-primary">${escapeHtml(row.product)}</span><small class="cell-subtitle">${escapeHtml(row.code)}</small></td>
+      <td>${qty(row.committed)}</td>
+      <td>${row.stockTotal != null ? qty(row.stockTotal) : "—"}</td>
+      <td>${row.inTransit != null ? qty(row.inTransit) : "—"}</td>
+      <td>${badge(`Faltan ${qty(Math.abs(row.projected))}`, "danger")}</td>
+    </tr>`);
+
+  const recentRows = supplyRequests.slice(0, 6).map((request) => `<tr>
+    <td><button class="link-button" data-action="view-request" data-id="${escapeHtml(request.id)}">${escapeHtml(request.id)}</button><small class="cell-subtitle">${escapeHtml(request.createdBy || "—")}</small></td>
+    <td>${escapeHtml(request.supplyType || request.operationType || "—")}</td>
+    <td>${escapeHtml(request.originLocation || "—")} → ${escapeHtml(request.destination || "—")}</td>
+    <td>${badge(request.status || "Pendiente")}</td>
+  </tr>`);
+
+  return `
+    <section class="panel">
+      ${sectionHeader("Resumen de Abastecimiento", "Inventario, OC en tránsito y solicitudes de abastecimiento.", `<button class="text-action" data-route="supply-requests">Ir a Abastecimiento <span>→</span></button>`)}
+      <div class="metric-grid">
+        ${metricCard("Solicitudes pendientes", String(pendingRequests.length).padStart(2, "0"), `${supplyRequests.length} solicitudes registradas`, icon("request"))}
+        ${metricCard("OC en tránsito", String(ocCount).padStart(2, "0"), ocReady ? `${ocLines.length} líneas pendientes` : "OC no disponibles", icon("truck"))}
+        ${metricCard("Unidades por recibir", qty(ocUnits), ocReady ? "Saldos pendientes desde Compudata" : "OC no disponibles", icon("guide"))}
+        ${metricCard("Monto comprometido", ocReady ? clp(ocAmount) : "—", "OC de proveedores", icon("guide"))}
+        ${metricCard("Productos con stock", String(productsWithStock).padStart(2, "0"), stockReady ? `${Object.keys(state.stock.items || {}).length} productos registrados` : "Inventario no disponible", icon("check"))}
+      </div>
+      <div class="dashboard-grid">
+        <section class="panel panel--table">
+          ${sectionHeader("OC pendientes por proveedor", "Principales compromisos de compra.", "")}
+          ${dataTable(["Proveedor", "OC", "Unidades por recibir", "Monto pendiente"], supplierRows, ocReady ? "Sin OC pendientes." : "OC no disponibles.")}
+        </section>
+        <section class="panel panel--table">
+          ${sectionHeader("Cobertura crítica", "Productos con posible déficit.", "")}
+          ${dataTable(["Producto", "Comprometido", "Stock", "En tránsito", "Déficit"], deficits, stockReady ? "No hay déficits identificados." : "Inventario no disponible.")}
+        </section>
+      </div>
+      <section class="panel panel--table">
+        ${sectionHeader("Solicitudes recientes de abastecimiento", "Las 6 solicitudes más recientes.", "")}
+        ${dataTable(["Solicitud", "Tipo", "Origen → Destino", "Estado"], recentRows, "No hay solicitudes de abastecimiento.")}
+      </section>
+    </section>
+  `;
+}
+
 export function renderDashboard() {
   const state = getState();
+  if (state.activeRole === "Comercial") {
+    return `
+      ${pageHeading(new Intl.DateTimeFormat("es-CL", { dateStyle: "full" }).format(new Date()).replace(/^./, (c) => c.toUpperCase()), "Dashboard Comercial", "Notas de venta pendientes y solicitudes comerciales.")}
+      ${commercialSummary(state)}
+    `;
+  }
+  if (state.activeRole === "Abastecimiento") {
+    return `
+      ${pageHeading(new Intl.DateTimeFormat("es-CL", { dateStyle: "full" }).format(new Date()).replace(/^./, (c) => c.toUpperCase()), "Dashboard Abastecimiento", "Inventario, OC en tránsito y solicitudes de abastecimiento.")}
+      ${supplySummary(state)}
+    `;
+  }
   const commercialPending = state.requests.filter((item) => (item.type || "Comercial") === "Comercial" && !item.planId && item.status !== "Sin disponibilidad").length;
   const supplyPending = state.requests.filter((item) => item.type === "Abastecimiento" && !item.planId).length;
   const pendingPlanning = state.requests.filter((item) => !item.planId).length;
