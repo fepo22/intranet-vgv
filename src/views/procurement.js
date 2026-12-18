@@ -36,7 +36,7 @@ export function renderSupplyForm(purchaseOrderId = "") {
             <option>Retiro en proveedor</option>
             <option>Despacho a bodega VGV</option>
             <option>Despacho a cliente u obra</option>
-            <option>Otro tipo por definir</option>
+            <option>Otro tipo operativo</option>
           </select>
         </label>
         <label class="field"><span>Fecha requerida</span><input type="date" name="requiredDate"></label>

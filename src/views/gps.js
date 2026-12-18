@@ -3,7 +3,7 @@ import { badge, pageHeading, notice } from "../components/ui.js";
 export function renderGps() {
   return `
     ${pageHeading("Sección futura · Sin conexión", "Seguimiento GPS", "Vista de referencia para validar el espacio visual; no hay telemetría real.")}
-    ${notice("Integración no implementada", "No se ha conectado con Location World ni Entel. La relación entre Entel, Location World y VGV y el proveedor contratado requieren confirmación.", "warning")}
+    ${notice("Integración en proceso", "Se está evaluando la conexión con Location World y Entel. La configuración técnica y la relación contractual están en desarrollo.", "warning")}
     <div class="gps-grid">
       <section class="panel gps-map-panel">
         <div class="section-header"><div><h2>Vista de recorrido</h2><p>Gráfico abstracto; no representa ubicaciones reales.</p></div>${badge("Sin telemetría", "neutral")}</div>
@@ -27,7 +27,7 @@ export function renderGps() {
         <div class="section-header"><div><h2>Estado del proveedor</h2><p>Información de integración futura.</p></div></div>
         <div class="gps-status"><span class="gps-status__icon">⌁</span><div><strong>No conectado</strong><small>La pantalla no realiza consultas.</small></div></div>
         <div class="gps-facts">
-          <div><small>Proveedor contratado</small><strong>Pendiente de confirmar</strong></div>
+          <div><small>Proveedor contratado</small><strong>En evaluación</strong></div>
           <div><small>Relación</small><strong>Entel · Location World · VGV</strong></div>
           <div><small>Dispositivos / IMEI</small><strong>Sin datos reales</strong></div>
           <div><small>Última ubicación</small><strong>Sin telemetría</strong></div>
@@ -36,7 +36,7 @@ export function renderGps() {
       </section>
     </div>
     <section class="panel api-reference">
-      <div class="section-header"><div><h2>Antecedente técnico compartido</h2><p>No implica selección de proveedor ni autorización de conexión.</p></div>${badge("Solo referencia", "warning")}</div>
+      <div class="section-header"><div><h2>Antecedente técnico compartido</h2><p>El estado no implica una conexión activa ni autorización operativa.</p></div>${badge("En proceso", "warning")}</div>
       <div class="api-reference__grid">
         <div><small>Documento</small><strong>LW Fleet &amp; CarSync Customer API v1</strong></div>
         <div><small>Formato</small><strong>OpenAPI 3.0</strong></div>

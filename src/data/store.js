@@ -332,7 +332,7 @@ export function createSupplyRequest(input, user) {
     "Retiro en proveedor",
     "Despacho a bodega VGV",
     "Despacho a cliente u obra",
-    "Otro tipo por definir"
+    "Otros"
   ];
   const allowedSupplyTypes = ["Reposición", "Traslado", "Otra necesidad"];
   if (input.purchaseOrderId && !purchaseOrder) throw new Error("No se encontró la Orden de Compra seleccionada.");

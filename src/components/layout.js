@@ -32,7 +32,7 @@ const defaultNavigation = [
   { section: "Control", items: [
     { id: "maintenance", label: "Mantenciones y reparaciones", code: "O", icon: "wrench" },
     { id: "audit", label: "Historial y auditoría", code: "N", icon: "history" },
-    { id: "gps", label: "GPS futuro", code: "FUTURO", icon: "gps" }
+    { id: "gps", label: "GPS", code: "EN PROCESO", icon: "gps" }
   ] },
   { section: "Comercial", items: [
     { id: "commercial-dashboard", label: "Dashboard Comercial", code: "DC", icon: "dashboard" },
@@ -143,7 +143,7 @@ export function renderShell(route, content, toast = "", adminUsername = "", acti
         <button class="nav-link ${route === item.id ? "is-active" : ""}" type="button" draggable="true" data-drag-item="${item.id}" data-item-group="${escapeHtml(group.section)}" data-route="${item.id}">
           ${icon(item.icon)}
           <span>${escapeHtml(item.label)}</span>
-          ${item.code === "FUTURO" ? '<span class="nav-future">Futuro</span>' : `<span class="nav-code">${item.code}</span>`}
+          ${item.code === "EN PROCESO" ? '<span class="nav-future">En proceso</span>' : `<span class="nav-code">${item.code}</span>`}
         </button>
       `).join("")}
       </div>
