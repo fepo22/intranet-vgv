@@ -5,13 +5,18 @@ RewriteEngine On
 RewriteCond %{HTTP:Authorization} .
 RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
+# Conserva el método original antes de aplicar el front controller. Algunos Apache/cPanel
+# pierden POST al procesar un redirect interno y exponen el método como GET a PHP.
+RewriteCond %{THE_REQUEST} ^(GET|POST|PUT|PATCH|DELETE|OPTIONS)\s
+RewriteRule ^ - [E=VGV_REQUEST_METHOD:%1,E=REDIRECT_VGV_REQUEST_METHOD:%1]
+
 RewriteCond %{HTTPS} !=on
 RewriteCond %{HTTP:X-Forwarded-Proto} !^https$
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule ^ index.php [L]
+RewriteRule ^ index.php [END,QSA]
 
 <Files ".env">
   Require all denied

@@ -50,6 +50,7 @@ $test('csrf token format', fn() => (bool)preg_match('/^[A-Za-z0-9_-]{43}$/', Ses
 $test('initial migration exists', fn() => is_file($root . '/database/migrations/001_initial.sql'));
 $test('initial migration creates state table', fn() => str_contains(file_get_contents($root . '/database/migrations/001_initial.sql'), 'apptms_state'));
 $test('initial migration creates admin table', fn() => str_contains(file_get_contents($root . '/database/migrations/001_initial.sql'), 'apptms_admins'));
+$test('initial migration creates admin role', fn() => str_contains(file_get_contents($root . '/database/migrations/001_initial.sql'), "role VARCHAR(40)"));
 $test('initial migration creates session table', fn() => str_contains(file_get_contents($root . '/database/migrations/001_initial.sql'), 'apptms_admin_sessions'));
 $test('initial migration creates audit table', fn() => str_contains(file_get_contents($root . '/database/migrations/001_initial.sql'), 'apptms_audit'));
 $test('env example does not contain credentials', function() use ($root) {
@@ -58,6 +59,13 @@ $test('env example does not contain credentials', function() use ($root) {
 });
 $test('public htaccess forces HTTPS', fn() => str_contains(file_get_contents($root . '/public/.htaccess'), 'RewriteCond %{HTTPS} !=on'));
 $test('public htaccess protects env', fn() => str_contains(file_get_contents($root . '/public/.htaccess'), 'Require all denied'));
+$test('public htaccess preserves original HTTP method', function() use ($root) {
+    $htaccess = file_get_contents($root . '/public/.htaccess');
+    return str_contains($htaccess, 'VGV_REQUEST_METHOD')
+        && str_contains($htaccess, 'RewriteRule ^ index.php [END,QSA]');
+});
+$test('public entrypoint exposes resolved method for diagnostics', fn() =>
+    str_contains(file_get_contents($root . '/public/index.php'), 'X-VGV-Resolved-Method'));
 $test('API route login path preserved', fn() => str_contains(file_get_contents($root . '/routes/api.php'), '/api/auth/login'));
 $test('API route state path preserved', fn() => str_contains(file_get_contents($root . '/routes/api.php'), '/api/estado'));
 $test('API route stock path preserved', fn() => str_contains(file_get_contents($root . '/routes/api.php'), '/api/stock'));

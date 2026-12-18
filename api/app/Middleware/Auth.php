@@ -16,6 +16,14 @@ final class Auth
         return $admin;
     }
 
+    public static function requireRole(array $admin, array $roles): void
+    {
+        $role = (string)($admin['role'] ?? 'Gerencia');
+        if (!in_array($role, $roles, true)) {
+            JsonResponse::error('Tu perfil no tiene permiso para esta sección.', 403);
+        }
+    }
+
     public static function requireCsrf(PDO $db, array $admin): void
     {
         $provided = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';

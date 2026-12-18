@@ -20,6 +20,10 @@ try {
     if (!in_array('csrf_token_hash', $columns, true)) {
         $db->exec('ALTER TABLE apptms_admin_sessions ADD COLUMN csrf_token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL');
     }
+    $adminColumns = $db->query("SHOW COLUMNS FROM apptms_admins")->fetchAll(PDO::FETCH_COLUMN);
+    if (!in_array('role', $adminColumns, true)) {
+        $db->exec("ALTER TABLE apptms_admins ADD COLUMN role VARCHAR(40) NOT NULL DEFAULT 'Gerencia' AFTER password_hash");
+    }
 
     // Reportes de Compudata e integración del extractor: base principal salvo que STAGING_DB_NAME esté definido.
     $reports = reportsPdo($db);

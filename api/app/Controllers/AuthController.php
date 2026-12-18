@@ -32,7 +32,7 @@ final class AuthController
             $this->recordFailure($db);
             JsonResponse::error('Usuario o contraseña incorrectos.', 401);
         }
-        $stmt = $db->prepare('SELECT id, username, password_hash FROM apptms_admins WHERE username = ? LIMIT 1');
+        $stmt = $db->prepare('SELECT id, username, password_hash, role FROM apptms_admins WHERE username = ? LIMIT 1');
         $stmt->execute([$username]);
         $admin = $stmt->fetch();
         $valid = $admin ? PasswordVerifier::verify($password, (string)$admin['password_hash']) : false;
@@ -58,9 +58,12 @@ final class AuthController
         SessionAuth::setCookie($token);
         SessionAuth::setCsrfCookie($csrf);
         AuditLog::record($db, (int)$admin['id'], 'auth.login', ['username' => $username]);
+        $role = in_array((string)($admin['role'] ?? ''), ['Gerencia', 'Comercial', 'Abastecimiento'], true)
+            ? (string)$admin['role']
+            : 'Gerencia';
         JsonResponse::send([
             'authenticated' => true,
-            'admin' => ['username' => $admin['username']],
+            'admin' => ['username' => $admin['username'], 'role' => $role],
             'expiresInSeconds' => SessionAuth::TTL_SECONDS,
             'csrfToken' => $csrf,
         ]);
@@ -79,9 +82,12 @@ final class AuthController
         if (!$csrf || !hash_equals((string)$admin['csrf_token_hash'], hash('sha256', $csrf))) {
             JsonResponse::send(['authenticated' => false]);
         }
+        $role = in_array((string)($admin['role'] ?? ''), ['Gerencia', 'Comercial', 'Abastecimiento'], true)
+            ? (string)$admin['role']
+            : 'Gerencia';
         JsonResponse::send([
             'authenticated' => true,
-            'admin' => ['username' => $admin['username']],
+            'admin' => ['username' => $admin['username'], 'role' => $role],
             'expiresInSeconds' => max(0, (int)$admin['expires_in_seconds']),
             'csrfToken' => $csrf,
         ]);

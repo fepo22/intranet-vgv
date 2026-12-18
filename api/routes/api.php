@@ -57,17 +57,21 @@ final class ApiRouter
             (new StateController())->put($db, $admin);
         }
         if ($path === '/api/stock' && $method === 'GET') {
+            Auth::requireRole($admin, ['Gerencia', 'Abastecimiento']);
             (new StagingController())->stock($db, $admin);
         }
         if ($path === '/api/stock/refrescar' && $method === 'POST') {
             Auth::requireCsrf($db, $admin);
+            Auth::requireRole($admin, ['Gerencia', 'Abastecimiento']);
             (new StagingController())->stock($db, $admin);
         }
         if ($path === '/api/notas-pendientes' && $method === 'GET') {
+            Auth::requireRole($admin, ['Gerencia', 'Comercial']);
             (new StagingController())->sales($db, $admin);
         }
         if ($path === '/api/notas-pendientes/refrescar' && $method === 'POST') {
             Auth::requireCsrf($db, $admin);
+            Auth::requireRole($admin, ['Gerencia', 'Comercial']);
             (new StagingController())->sales($db, $admin);
         }
         $manualReports = [
@@ -77,13 +81,18 @@ final class ApiRouter
         ];
         if ($method === 'POST' && isset($manualReports[$path])) {
             Auth::requireCsrf($db, $admin);
+            if ($path === '/api/notas-pendientes/archivo') Auth::requireRole($admin, ['Gerencia', 'Comercial']);
+            if ($path === '/api/stock/archivo') Auth::requireRole($admin, ['Gerencia', 'Abastecimiento']);
+            if ($path === '/api/oc/archivo') Auth::requireRole($admin, ['Gerencia', 'Abastecimiento']);
             (new StagingController())->upload($db, $admin, $manualReports[$path]);
         }
         if ($path === '/api/oc' && $method === 'GET') {
+            Auth::requireRole($admin, ['Gerencia', 'Abastecimiento']);
             (new StagingController())->oc($db, $admin);
         }
         if ($path === '/api/oc/refrescar' && $method === 'POST') {
             Auth::requireCsrf($db, $admin);
+            Auth::requireRole($admin, ['Gerencia', 'Abastecimiento']);
             (new StagingController())->oc($db, $admin);
         }
         if (str_starts_with($path, '/api/gps')) {

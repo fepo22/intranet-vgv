@@ -26,7 +26,21 @@ if (strtolower((string)\envValue('APP_ENV', 'production')) === 'production') {
     }
 }
 
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$method = strtoupper((string)(
+    $_SERVER['VGV_REQUEST_METHOD']
+    ?? $_SERVER['REDIRECT_VGV_REQUEST_METHOD']
+    ?? $_SERVER['REDIRECT_REQUEST_METHOD']
+    ?? 'GET'
+));
+$theRequest = (string)($_SERVER['THE_REQUEST'] ?? '');
+if (preg_match('/^(GET|POST|PUT|PATCH|DELETE|OPTIONS)\b/i', $theRequest, $match) === 1) {
+    $method = strtoupper($match[1]);
+}
+$allowedMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+if (!in_array($method, $allowedMethods, true)) {
+    $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+}
+header('X-VGV-Resolved-Method: ' . $method);
 $uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 try {
     $db = databasePdo();

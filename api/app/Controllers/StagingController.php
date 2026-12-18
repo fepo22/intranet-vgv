@@ -129,9 +129,15 @@ final class StagingController
                 $this->rejectUpload($db, $repository, $admin, $type, $historyId, $uid, $meta, 0, 0, 'No se pudo leer el Excel en el formato indicado.');
             } catch (\InvalidArgumentException $error) {
                 $this->rejectUpload($db, $repository, $admin, $type, $historyId, $uid, $meta, 0, 0, $error->getMessage());
+            } catch (\PDOException $error) {
+                error_log("Carga manual {$type}: error MySQL (" . $error->getCode() . '): ' . $error->getMessage());
+                $message = 'No se pudo importar el archivo porque MySQL no está disponible o rechazó la carga.';
+                $this->finishAttempt($repository, $historyId, 'failed', $meta, $received, 0, $message);
+                $this->auditUpload($db, $admin, $type, $uid, $name, 'failed', $received);
+                JsonResponse::error($message, 503);
             } catch (\Throwable $error) {
-                error_log("Carga manual {$type}: fallo de procesamiento (" . $error::class . ', ' . $error->getCode() . ').');
-                $message = 'No se pudo importar el archivo. Verifica que MySQL y el lector de reportes estén disponibles.';
+                error_log("Carga manual {$type}: fallo de procesamiento (" . $error::class . ', ' . $error->getCode() . '): ' . $error->getMessage());
+                $message = 'No se pudo completar la lectura o importación del reporte. Verifica el lector de Excel y el estado de MySQL.';
                 $this->finishAttempt($repository, $historyId, 'failed', $meta, $received, 0, $message);
                 $this->auditUpload($db, $admin, $type, $uid, $name, 'failed', $received);
                 JsonResponse::error($message, 503);

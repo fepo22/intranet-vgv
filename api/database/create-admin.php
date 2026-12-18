@@ -19,6 +19,8 @@ echo "Nueva contraseña (mínimo 12 caracteres): ";
 $password = trim((string)fgets(STDIN));
 echo "Confirma la contraseña: ";
 $confirmation = trim((string)fgets(STDIN));
+echo "Rol (Gerencia, Comercial, Abastecimiento): ";
+$role = trim((string)fgets(STDIN));
 
 if ($username === '' || strlen($username) > 80) {
     fwrite(STDERR, "Nombre de administrador inválido.\n");
@@ -28,16 +30,20 @@ if (strlen($password) < 12 || !hash_equals($password, $confirmation)) {
     fwrite(STDERR, "La contraseña no cumple el mínimo o no coincide.\n");
     exit(1);
 }
+if (!in_array($role, ['Gerencia', 'Comercial', 'Abastecimiento'], true)) {
+    fwrite(STDERR, "Rol inválido. Usa Gerencia, Comercial o Abastecimiento.\n");
+    exit(1);
+}
 
 try {
     $db = databasePdo();
     $hash = PasswordVerifier::hashPassword($password);
     $stmt = $db->prepare(
-        'INSERT INTO apptms_admins (username, password_hash)
-         VALUES (?, ?)
-         ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash)'
+        'INSERT INTO apptms_admins (username, password_hash, role)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), role = VALUES(role)'
     );
-    $stmt->execute([$username, $hash]);
+    $stmt->execute([$username, $hash, $role]);
     echo "Administrador creado o actualizado.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, 'No se pudo crear el administrador: ' . $error->getMessage() . PHP_EOL);
