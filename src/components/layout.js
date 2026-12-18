@@ -151,7 +151,16 @@ export function renderShell(route, content, toast = "", adminUsername = "", acti
   `;
   }).join("");
 
+  const initials = adminUsername
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase() || "AD";
+
   return `
+    <a class="skip-link" href="#main-content">Saltar al contenido</a>
     <div class="app-shell">
       <div class="sidebar-backdrop" data-action="close-sidebar"></div>
       <aside class="sidebar" id="sidebar">
@@ -177,8 +186,8 @@ export function renderShell(route, content, toast = "", adminUsername = "", acti
           <div class="topbar__right">
             <div class="topbar-divider"></div>
             <div class="user-chip">
-              <div class="avatar">AD</div>
-              <div class="user-chip__text"><strong>${escapeHtml(adminUsername || "Administrador")}</strong><small>Administrador</small></div>
+              <div class="avatar">${escapeHtml(initials)}</div>
+              <div class="user-chip__text"><strong>${escapeHtml(adminUsername || "Administrador")}</strong><small>${escapeHtml(activeRole)}</small></div>
             </div>
             <button type="button" class="button button--secondary button--small" data-action="change-own-password">Cambiar contraseña</button>
             <button type="button" class="button button--secondary button--small" data-action="logout">Cerrar sesión</button>

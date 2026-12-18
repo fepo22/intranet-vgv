@@ -1262,7 +1262,7 @@ async function restoreAdminApp(admin, expiresInSeconds) {
     () => expireAdminSession("Tu sesión expiró. Inicia sesión nuevamente."),
     sessionLifetime * 1000
   );
-  setActiveUserName(admin.username);
+  setActiveUserName(admin.fullName || admin.username);
   if (typeof admin.role === "string" && [
     "Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo",
   ].includes(admin.role)) {
