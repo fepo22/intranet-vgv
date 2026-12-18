@@ -15,7 +15,7 @@ final class AuthController
     {
         $body = json_decode(file_get_contents('php://input') ?: '', true);
         $body = is_array($body) ? $body : [];
-        $username = trim((string)($body['username'] ?? ''));
+        $username = trim((string)($body['email'] ?? $body['username'] ?? ''));
         $password = (string)($body['password'] ?? '');
         $ip = substr((string)($_SERVER['REMOTE_ADDR'] ?? 'unknown'), 0, 45);
         $attempt = $db->prepare(
@@ -32,8 +32,17 @@ final class AuthController
             $this->recordFailure($db);
             JsonResponse::error('Usuario o contraseña incorrectos.', 401);
         }
-        $stmt = $db->prepare('SELECT id, username, password_hash, role FROM apptms_admins WHERE username = ? LIMIT 1');
-        $stmt->execute([$username]);
+        if (!filter_var($username, FILTER_VALIDATE_EMAIL) && str_contains($username, '@')) {
+            $this->recordFailure($db);
+            JsonResponse::error('Usuario o contraseña incorrectos.', 401);
+        }
+        $stmt = $db->prepare(
+            'SELECT id, username, email, full_name, password_hash, role, active, must_change_password
+             FROM apptms_admins
+             WHERE (email = ? OR username = ?) AND active = 1
+             LIMIT 1'
+        );
+        $stmt->execute([strtolower($username), $username]);
         $admin = $stmt->fetch();
         $valid = $admin ? PasswordVerifier::verify($password, (string)$admin['password_hash']) : false;
         if (!$valid) {
@@ -63,7 +72,13 @@ final class AuthController
             : 'Gerencia';
         JsonResponse::send([
             'authenticated' => true,
-            'admin' => ['username' => $admin['username'], 'role' => $role],
+            'admin' => [
+                'username' => $admin['email'] ?: $admin['username'],
+                'email' => $admin['email'] ?: null,
+                'fullName' => $admin['full_name'] ?: $admin['username'],
+                'role' => $role,
+                'mustChangePassword' => ((int)($admin['must_change_password'] ?? 0) === 1),
+            ],
             'expiresInSeconds' => SessionAuth::TTL_SECONDS,
             'csrfToken' => $csrf,
         ]);
@@ -87,10 +102,63 @@ final class AuthController
             : 'Gerencia';
         JsonResponse::send([
             'authenticated' => true,
-            'admin' => ['username' => $admin['username'], 'role' => $role],
+            'admin' => [
+                'username' => $admin['email'] ?: $admin['username'],
+                'email' => $admin['email'] ?: null,
+                'fullName' => $admin['full_name'] ?: $admin['username'],
+                'role' => $role,
+                'mustChangePassword' => ((int)($admin['must_change_password'] ?? 0) === 1),
+            ],
             'expiresInSeconds' => max(0, (int)$admin['expires_in_seconds']),
             'csrfToken' => $csrf,
         ]);
+    }
+
+    public function forgotPassword(PDO $db): never
+    {
+        $body = json_decode(file_get_contents('php://input') ?: '', true);
+        $body = is_array($body) ? $body : [];
+        $email = strtolower(trim((string)($body['email'] ?? '')));
+        if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            try {
+                $stmt = $db->prepare(
+                    'INSERT INTO apptms_password_reset_requests (email, ip_address)
+                     VALUES (?, ?)'
+                );
+                $stmt->execute([$email, substr((string)($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45)]);
+            } catch (\Throwable) {}
+        }
+        JsonResponse::send([
+            'success' => true,
+            'message' => 'Si existe una cuenta autorizada, el responsable de VGV podrá gestionar el restablecimiento.',
+        ]);
+    }
+
+    public function changePassword(PDO $db): never
+    {
+        $admin = SessionAuth::requireAdmin($db);
+        if (!$admin) JsonResponse::error('Debes iniciar sesión para continuar.', 401);
+        $body = json_decode(file_get_contents('php://input') ?: '', true);
+        $body = is_array($body) ? $body : [];
+        $current = (string)($body['currentPassword'] ?? '');
+        $next = (string)($body['newPassword'] ?? '');
+        if (strlen($next) < 12) JsonResponse::error('La nueva contraseña debe tener al menos 12 caracteres.', 400);
+        $stmt = $db->prepare('SELECT password_hash FROM apptms_admins WHERE id = ? AND active = 1 LIMIT 1');
+        $stmt->execute([(int)$admin['id']]);
+        $row = $stmt->fetch();
+        if (!$row || !PasswordVerifier::verify($current, (string)$row['password_hash'])) {
+            JsonResponse::error('La contraseña actual no es correcta.', 401);
+        }
+        $hash = PasswordVerifier::hashPassword($next);
+        $db->prepare('UPDATE apptms_admins SET password_hash = ?, updated_at = UTC_TIMESTAMP() WHERE id = ?')
+            ->execute([$hash, (int)$admin['id']]);
+        $db->prepare('UPDATE apptms_admins SET must_change_password = 0 WHERE id = ?')
+            ->execute([(int)$admin['id']]);
+        $db->prepare('DELETE FROM apptms_admin_sessions WHERE admin_id = ?')
+            ->execute([(int)$admin['id']]);
+        SessionAuth::clearCookie();
+        SessionAuth::clearCsrfCookie();
+        JsonResponse::send(['success' => true, 'message' => 'Contraseña actualizada. Debes iniciar sesión nuevamente.']);
     }
 
     public function logout(PDO $db): never

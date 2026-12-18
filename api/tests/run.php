@@ -53,8 +53,15 @@ $test('initial migration creates admin table', fn() => str_contains(file_get_con
 $test('initial migration creates admin role', fn() => str_contains(file_get_contents($root . '/database/migrations/001_initial.sql'), "role VARCHAR(40)"));
 $test('admin creation exposes all role options', function() use ($root) {
     $text = file_get_contents($root . '/database/create-admin.php');
-    return str_contains($text, "'Logistica'") && str_contains($text, "'Facturacion'")
+    return str_contains($text, "'Logística'") && str_contains($text, "'Facturación'")
         && str_contains($text, "'Conductor'") && str_contains($text, "'Administrativo'");
+});
+$test('admin migration includes email name role active fields', function() use ($root) {
+    $initial = file_get_contents($root . '/database/migrations/001_initial.sql');
+    return str_contains($initial, 'email VARCHAR(255)')
+        && str_contains($initial, 'full_name VARCHAR(120)')
+        && str_contains($initial, 'active TINYINT(1)')
+        && str_contains($initial, 'must_change_password');
 });
 $test('initial migration creates session table', fn() => str_contains(file_get_contents($root . '/database/migrations/001_initial.sql'), 'apptms_admin_sessions'));
 $test('initial migration creates audit table', fn() => str_contains(file_get_contents($root . '/database/migrations/001_initial.sql'), 'apptms_audit'));
@@ -76,6 +83,34 @@ $test('API route state path preserved', fn() => str_contains(file_get_contents($
 $test('API route stock path preserved', fn() => str_contains(file_get_contents($root . '/routes/api.php'), '/api/stock'));
 $test('API route sales path preserved', fn() => str_contains(file_get_contents($root . '/routes/api.php'), '/api/notas-pendientes'));
 $test('API route OC path preserved', fn() => str_contains(file_get_contents($root . '/routes/api.php'), '/api/oc'));
+$test('account management routes preserved', function() use ($root) {
+    $routes = file_get_contents($root . '/routes/api.php');
+    return str_contains($routes, '/api/auth/forgot-password')
+        && str_contains($routes, '/api/auth/password')
+        && str_contains($routes, '/api/admin/users');
+});
+$test('account update preserves active when omitted', function() use ($root) {
+    $controller = file_get_contents($root . '/app/Controllers/UserAdminController.php');
+    return str_contains($controller, 'array_key_exists(\'active\', $body)')
+        && str_contains($controller, 'No puedes desactivar tu propia cuenta.');
+});
+$test('legacy role migration does not promote accounts to Gerencia', function() use ($root) {
+    $migration = file_get_contents($root . '/database/migrations/004_auth_roles.sql');
+    return str_contains($migration, "SET role = 'Administrativo'")
+        && str_contains($migration, "role NOT IN ('Gerencia','Comercial','Abastecimiento','Logística','Facturación','Conductor','Administrativo')");
+});
+$test('temporary password state blocks normal routes', function() use ($root) {
+    $middleware = file_get_contents($root . '/app/Middleware/Auth.php');
+    $initial = file_get_contents($root . '/database/migrations/001_initial.sql');
+    return str_contains($middleware, 'Debes cambiar la contraseña temporal antes de continuar.')
+        && str_contains($initial, 'must_change_password');
+});
+$test('staff migration creates only schema and no demo drivers', function() use ($root) {
+    $migration = file_get_contents($root . '/database/migrations/006_staff_tables.sql');
+    return str_contains($migration, 'CREATE TABLE IF NOT EXISTS apptms_drivers')
+        && str_contains($migration, 'account_id')
+        && !preg_match('/INSERT\\s+INTO\\s+apptms_drivers/i', $migration);
+});
 $salesMatrix = [
     ['Compudata — Artículos pendientes'],
     ['N° NOTA', 'FECHAEMI', 'CODIGO', 'ARTICULO', 'CANTIDAD', 'UMED', 'CAN ENTREGADA', 'CAN PENDIENTE',

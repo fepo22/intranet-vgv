@@ -22,8 +22,27 @@ try {
     }
     $adminColumns = $db->query("SHOW COLUMNS FROM apptms_admins")->fetchAll(PDO::FETCH_COLUMN);
     if (!in_array('role', $adminColumns, true)) {
-        $db->exec("ALTER TABLE apptms_admins ADD COLUMN role VARCHAR(40) NOT NULL DEFAULT 'Gerencia' AFTER password_hash");
+        $db->exec("ALTER TABLE apptms_admins ADD COLUMN role VARCHAR(40) NOT NULL DEFAULT 'Administrativo' AFTER password_hash");
     }
+    if (!in_array('email', $adminColumns, true)) {
+        $db->exec("ALTER TABLE apptms_admins ADD COLUMN email VARCHAR(255) NULL UNIQUE AFTER username");
+        $db->exec("UPDATE apptms_admins SET email = username WHERE email IS NULL");
+    }
+    if (!in_array('full_name', $adminColumns, true)) {
+        $db->exec("ALTER TABLE apptms_admins ADD COLUMN full_name VARCHAR(120) NOT NULL DEFAULT '' AFTER email");
+    }
+    if (!in_array('active', $adminColumns, true)) {
+        $db->exec("ALTER TABLE apptms_admins ADD COLUMN active TINYINT(1) NOT NULL DEFAULT 1 AFTER role");
+    }
+    if (!in_array('updated_at', $adminColumns, true)) {
+        $db->exec("ALTER TABLE apptms_admins ADD COLUMN updated_at TIMESTAMP NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP");
+    }
+    if (!in_array('must_change_password', $adminColumns, true)) {
+        $db->exec("ALTER TABLE apptms_admins ADD COLUMN must_change_password TINYINT(1) NOT NULL DEFAULT 0");
+    }
+    $runFile($db, '004_auth_roles.sql');
+    $runFile($db, '005_account_operations.sql');
+    $runFile($db, '006_staff_tables.sql');
 
     // Reportes de Compudata e integración del extractor: base principal salvo que STAGING_DB_NAME esté definido.
     $reports = reportsPdo($db);

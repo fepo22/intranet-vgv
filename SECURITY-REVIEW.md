@@ -8,7 +8,9 @@ Fecha: 2026-12-18
 |---|-----------|---------|--------|----------------|--------|
 | 1 | Alta | `api/app/Controllers/UserAdminController.php` | 16, 28, 54, 84, 104, 123, 131 | Administrativo podía asignar o gestionar cuentas Gerencia | Corregido |
 | 2 | Alta | `legacy/node-server/server/server.js` | 143 y rutas mutables | El servidor legado carece de autorización por rol y CSRF | Pendiente |
-| 3 | Media | `api/app/Controllers/AuthController.php` y `api/app/Middleware/Auth.php` | Cambio de contraseña temporal | Las cuentas temporales podían seguir accediendo a rutas normales | Corregido |
+| 3 | Media | `api/app/Controllers/UserAdminController.php` | Actualización de `active` | La baja propia podía desactivar la cuenta actual | Corregido |
+| 4 | Media | `api/app/Controllers/AuthController.php` y `api/app/Middleware/Auth.php` | Cambio de contraseña temporal | Las cuentas temporales podían seguir accediendo a rutas normales | Corregido |
+| 5 | Media | `.github/workflows/deploy-cpanel.yml` | Acción FTP mutable | La acción de despliegue usa una etiqueta mutable | Pendiente |
 
 ## Hallazgo 1: administración de cuentas
 

@@ -1257,6 +1257,12 @@ async function restoreAdminApp(admin, expiresInSeconds) {
     throw new Error("El servidor no devolvió una cuenta administradora válida.");
   }
   adminSession = admin;
+  if (admin.mustChangePassword) {
+    restoring = false;
+    renderApp();
+    openModal("Cambio obligatorio de contraseña", renderChangePasswordForm(), "Debes cambiar la contraseña temporal antes de continuar.");
+    return;
+  }
   window.clearTimeout(sessionTimer);
   sessionTimer = window.setTimeout(
     () => expireAdminSession("Tu sesión expiró. Inicia sesión nuevamente."),

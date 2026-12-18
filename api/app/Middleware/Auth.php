@@ -13,6 +13,11 @@ final class Auth
     {
         $admin = SessionAuth::requireAdmin($db);
         if (!$admin) JsonResponse::error('Debes iniciar sesión para continuar.', 401);
+        $uri = parse_url((string)($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH) ?: '/';
+        $allowed = ['/api/auth/password', '/api/auth/logout', '/api/auth/session'];
+        if ((int)($admin['must_change_password'] ?? 0) === 1 && !in_array($uri, $allowed, true)) {
+            JsonResponse::error('Debes cambiar la contraseña temporal antes de continuar.', 403);
+        }
         return $admin;
     }
 
