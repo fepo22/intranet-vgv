@@ -938,7 +938,12 @@ async function loadSalesNotes(url = "/api/notas-pendientes", options = {}, succe
   try {
     const response = await apiFetch(url, options);
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.error || "No se pudieron cargar los pendientes.");
+    if (!response.ok) {
+      if (response.status === 403 || response.status === 406) {
+        throw new Error("El servidor bloqueó el archivo antes de procesarlo (HTTP " + response.status + "). Solicita revisar ModSecurity para esta ruta.");
+      }
+      throw new Error(payload.error || "No se pudieron cargar los pendientes.");
+    }
     setSalesNotes(payload.notes, payload.meta);
     if (payload.import?.status === "duplicate") {
       showToast("Este archivo ya fue importado. Se muestran los pendientes vigentes de MySQL.");
