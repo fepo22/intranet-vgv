@@ -68,7 +68,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   flex-direction: column;
   padding: 20px 14px 14px;
   color: #edf5fb;
-  background: linear-gradient(180deg, #0d2d55 0%, #092447 100%);
+  background: #0d2d55;
 }
 .brand { display: flex; align-items: center; gap: 11px; min-height: 43px; padding: 0 8px; }
 .brand__mark {
@@ -80,7 +80,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   border: 1px solid rgba(187, 218, 237, .28);
   border-radius: 12px;
   color: #f3fbf5;
-  background: linear-gradient(145deg, #006bb4 0%, #00a5ad 58%, #31b566 100%);
+  background: #006bb4;
   font-family: "Manrope", sans-serif;
   font-size: 11px;
   font-weight: 800;
@@ -143,7 +143,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   transition: background .16s ease, color .16s ease;
 }
 .nav-link:hover { color: white; background: rgba(255,255,255,.08); }
-.nav-link.is-active { color: white; background: linear-gradient(90deg, #006bb4 0%, #087fbe 100%); box-shadow: inset 3px 0 #31b566; }
+.nav-link.is-active { color: white; background: #087fbe; box-shadow: inset 3px 0 #31b566; }
 .nav-link span:nth-child(2) { flex: 1; font-size: 12px; font-weight: 500; }
 .icon { width: 18px; height: 18px; flex: 0 0 18px; }
 .nav-code, .nav-future { color: #83a394; font-size: 9px; }
@@ -207,8 +207,8 @@ h1, h2, h3, p { margin-top: 0; }
   transition: transform .13s ease, background .13s ease, border-color .13s ease;
 }
 .button:hover { transform: translateY(-1px); }
-.button--primary { color: white; background: linear-gradient(135deg, #006bb4 0%, #008da8 100%); box-shadow: 0 4px 10px rgba(0,107,180,.16); }
-.button--primary:hover { background: linear-gradient(135deg, #0d2d55 0%, #006bb4 100%); }
+.button--primary { color: white; background: #006bb4; box-shadow: 0 4px 10px rgba(0,107,180,.16); }
+.button--primary:hover { background: #0d2d55; }
 .button--secondary { border-color: #d8e2ef; color: #345271; background: white; }
 .button--secondary:hover { border-color: #95b3d1; background: #f7fafd; }
 .button--light { color: #154533; background: #fff; }
@@ -276,7 +276,7 @@ h1, h2, h3, p { margin-top: 0; }
 .notice strong { display: block; margin: 1px 0 3px; font-size: 10px; }
 .notice p { margin: 0; font-size: 10px; line-height: 1.55; }
 
-.dashboard-welcome { position: relative; display: flex; min-height: 204px; overflow: hidden; align-items: center; justify-content: space-between; margin-bottom: 17px; padding: 24px 30px; border-radius: 13px; color: #fff; background: linear-gradient(112deg, #092447 0%, #006bb4 58%, #00a5ad 100%); }
+.dashboard-welcome { position: relative; display: flex; min-height: 204px; overflow: hidden; align-items: center; justify-content: space-between; margin-bottom: 17px; padding: 24px 30px; border-radius: 13px; color: #fff; background: #0d2d55; }
 .dashboard-welcome > div:first-child { position: relative; z-index: 1; max-width: 56%; }
 .welcome-kicker { margin-bottom: 9px; color: #c7e7ef; font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
 .dashboard-welcome h2 { margin: 0; font-family: "Manrope", sans-serif; font-size: clamp(22px, 2.5vw, 32px); letter-spacing: -.045em; line-height: 1.18; }
@@ -495,7 +495,7 @@ h1, h2, h3, p { margin-top: 0; }
 .gps-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, .8fr); gap: 16px; }
 .gps-map-panel { min-width: 0; }
 .mock-map { position: relative; height: 330px; overflow: hidden; border: 1px solid #e5ece6; border-radius: 9px; background: #eff4ed; }
-.map-grid { position: absolute; inset: 0; opacity: .45; background-image: linear-gradient(rgba(119,151,126,.13) 1px, transparent 1px), linear-gradient(90deg, rgba(119,151,126,.13) 1px, transparent 1px); background-size: 40px 40px; }
+.map-grid { position: absolute; inset: 0; opacity: .45; background-color: #edf3f8; background-size: 40px 40px; }
 .map-roads { position: absolute; inset: 0; width: 100%; height: 100%; }
 .map-roads path { fill: none; stroke: #fff; stroke-width: 9; }
 .map-roads path:nth-child(even) { stroke: #d6e4d7; stroke-width: 3; }
@@ -531,7 +531,6 @@ h1, h2, h3, p { margin-top: 0; }
   min-height: 100vh;
   place-items: center;
   padding: 24px;
-  background: radial-gradient(ellipse at 50% 0, #e6f0e9 0, var(--canvas) 58%);
 }
 .auth-card {
   width: min(100%, 430px);
@@ -549,7 +548,7 @@ h1, h2, h3, p { margin-top: 0; }
   place-items: center;
   border-radius: 12px;
   color: #fff;
-  background: linear-gradient(145deg, #006bb4 0%, #008da8 58%, #31b566 100%);
+  background: #006bb4;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: -.06em;
