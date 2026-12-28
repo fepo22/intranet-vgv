@@ -1523,8 +1523,12 @@ window.setInterval(() => {
 // Persistencia: el servidor guarda el estado operativo en MySQL.
 let saveTimer = null;
 let restoring = true;
+// Deben coincidir con los roles de PUT /api/estado y GET /api/autopistas|combustible en api/routes/api.php.
+const stateWriterRoles = ["Gerencia", "Logística", "Administrativo"];
+const fleetCostRoles = ["Gerencia", "Logística", "Administrativo"];
 function scheduleSave() {
   if (isPreview || restoring || !adminSession || mustChangePassword() || loggingOut) return;
+  if (!stateWriterRoles.includes(getState().activeRole)) return;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     apiFetch("/api/estado", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(exportSnapshot()) })
@@ -1587,9 +1591,11 @@ async function restoreAdminApp(admin, expiresInSeconds) {
   loadSalesNotes();
   loadStock();
   loadOc();
-  loadImports();
-  loadTolls();
-  loadFuel();
+  if (["Gerencia", "Administrativo"].includes(getState().activeRole)) loadImports();
+  if (fleetCostRoles.includes(getState().activeRole)) {
+    loadTolls();
+    loadFuel();
+  }
   loadGpsOdometers();
   if (currentRoute() === "users") loadUsers();
 }
