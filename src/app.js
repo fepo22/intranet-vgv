@@ -99,7 +99,7 @@ function renderLogin(error = "") {
         </div>
         <p class="eyebrow">Acceso seguro</p>
         <h1 id="auth-title">Iniciar sesión</h1>
-        <p class="auth-copy">Ingresa con tu cuenta de administrador para continuar.</p>
+        <p class="auth-copy">Ingresa con tu correo corporativo para continuar.</p>
         ${error ? `<div class="form-error" role="alert">${escapeHtml(error)}</div>` : ""}
         <form class="stack-form auth-form" data-form="admin-login">
           <label class="field">

@@ -75,3 +75,30 @@ jobs:
           security: strict
           local-dir: ./dist/
           server-dir: ${{ secrets.FTP_SERVER_DIR || './' }}
+
+      - name: Preparar frontend
+        run: |
+          mkdir -p dist-front
+          cp index.html dist-front/
+          cp -r src dist-front/
+          rm -f dist-front/src/data/simulated-*.json
+          test -f dist-front/src/app.js
+
+      # Estado FTP propio: así esta subida nunca elimina archivos de la API y viceversa.
+      - name: Subir frontend a intranet.vgv.cl
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ steps.ftp.outputs.host }}
+          username: ${{ secrets.FTP_USER }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          timeout: 120000
+          security: strict
+          local-dir: ./dist-front/
+          server-dir: ${{ secrets.FTP_FRONTEND_DIR || 'public_html/vgv.cl/intranet/' }}
+          state-name: .ftp-deploy-frontend-state.json
+          exclude: |
+            **/.git*
+            **/.git*/**
+            api/**

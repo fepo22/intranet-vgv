@@ -21,6 +21,9 @@ Secrets requeridos:
 | `FTP_USER` | Usuario FTP dedicado |
 | `FTP_PASSWORD` | Contraseña FTP |
 | `FTP_SERVER_DIR` | Carpeta destino del backend, por ejemplo `public_html/vgv.cl/intranet/api/` |
+| `FTP_FRONTEND_DIR` | Opcional. Raíz del documento de `intranet.vgv.cl`; por defecto `public_html/vgv.cl/intranet/` |
+
+El workflow de cPanel también publica el frontend (`index.html` y `src/`, sin fixtures `simulated-*.json`) en `FTP_FRONTEND_DIR`, con un archivo de estado FTP propio para no tocar los archivos de la API.
 
 ## cPanel
 
