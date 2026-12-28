@@ -569,11 +569,12 @@ async function handleSubmit(event) {
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.error || "No se pudo restablecer la contraseña.");
         closeModal();
+        // loadUsers re-renders the shell, which contains #modal-root; refresh first so the password modal survives.
+        await loadUsers();
         openModal("Contraseña temporal", `
           <div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>Visible una sola vez</strong><p>Entrega esta contraseña por un canal seguro.</p></div></div>
           <div class="field"><span>Contraseña temporal</span><input value="${escapeHtml(payload.temporaryPassword || "")}" readonly></div>
         `, payload.user?.email || "");
-        await loadUsers();
         return;
       }
       case "inventory-filter":
