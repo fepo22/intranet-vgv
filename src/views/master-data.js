@@ -71,13 +71,13 @@ export function renderResetUserPasswordForm(user) {
   `;
 }
 
-export function renderChangePasswordForm() {
+export function renderChangePasswordForm(forced = false) {
   return `
     <form class="stack-form" data-form="change-own-password">
       <label class="field"><span>Contraseña actual</span><input name="currentPassword" type="password" autocomplete="current-password" required></label>
       <label class="field"><span>Contraseña nueva</span><input name="newPassword" type="password" minlength="12" autocomplete="new-password" required></label>
       <label class="field"><span>Confirmar contraseña</span><input name="confirmPassword" type="password" minlength="12" autocomplete="new-password" required></label>
-      <div class="modal-actions"><button type="button" class="button button--secondary" data-action="close-modal">Cancelar</button><button type="submit" class="button button--primary">Cambiar contraseña</button></div>
+      <div class="modal-actions">${forced ? "" : `<button type="button" class="button button--secondary" data-action="close-modal">Cancelar</button>`}<button type="submit" class="button button--primary">Cambiar contraseña</button></div>
     </form>
   `;
 }

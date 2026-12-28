@@ -87,6 +87,16 @@ function renderApp() {
   }
   const view = routeViews[route] || renderDashboard;
   document.getElementById("app").innerHTML = renderShell(route, view(), toastMessage, adminSession.username, getState().activeRole, getState().accountRole);
+  // #modal-root lives inside the shell, so the mandatory password form must be restored after every render.
+  if (mustChangePassword()) openForcedPasswordModal();
+}
+
+function mustChangePassword() {
+  return Boolean(adminSession?.mustChangePassword);
+}
+
+function openForcedPasswordModal() {
+  openModal("Cambio obligatorio de contraseña", renderChangePasswordForm(true), "Debes cambiar la contraseña temporal antes de continuar.");
 }
 
 function renderLogin(error = "") {
@@ -258,6 +268,7 @@ function syncGuideParty(form) {
 }
 
 function closeModal() {
+  if (mustChangePassword()) return;
   const root = document.getElementById("modal-root");
   if (root) root.innerHTML = "";
 }
@@ -478,6 +489,7 @@ async function handleSubmit(event) {
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.error || "No se pudo cambiar la contraseña.");
+        if (adminSession) adminSession.mustChangePassword = false;
         closeModal();
         showToast(payload.message || "Contraseña actualizada.");
         window.setTimeout(() => window.location.replace("/"), 800);
@@ -1275,6 +1287,7 @@ document.addEventListener("keydown", (event) => {
 
 window.addEventListener("hashchange", renderApp);
 window.addEventListener("hashchange", () => {
+  if (mustChangePassword()) return;
   if (currentRoute() === "audit" && adminSession && !isPreview) loadImports();
   if (currentRoute() === "users" && adminSession && !isPreview) loadUsers();
   if (!loggingOut && !restoring) loadGpsOdometers();
@@ -1472,17 +1485,17 @@ async function loadStock(refresh = false, background = false) {
 }
 
 window.setInterval(() => {
-  if (!isPreview && adminSession && !loggingOut && !restoring) loadStock(false, true);
+  if (!isPreview && adminSession && !mustChangePassword() && !loggingOut && !restoring) loadStock(false, true);
 }, 60 * 1000);
 window.setInterval(() => {
-  if (!isPreview && adminSession && !loggingOut && !restoring) loadGpsOdometers(false);
+  if (!isPreview && adminSession && !mustChangePassword() && !loggingOut && !restoring) loadGpsOdometers(false);
 }, 60 * 60 * 1000);
 
 // Persistencia: el servidor guarda el estado operativo en MySQL.
 let saveTimer = null;
 let restoring = true;
 function scheduleSave() {
-  if (isPreview || restoring || !adminSession || loggingOut) return;
+  if (isPreview || restoring || !adminSession || mustChangePassword() || loggingOut) return;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     apiFetch("/api/estado", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(exportSnapshot()) })
@@ -1508,7 +1521,6 @@ async function restoreAdminApp(admin, expiresInSeconds) {
   if (admin.mustChangePassword) {
     restoring = false;
     renderApp();
-    openModal("Cambio obligatorio de contraseña", renderChangePasswordForm(), "Debes cambiar la contraseña temporal antes de continuar.");
     return;
   }
   window.clearTimeout(sessionTimer);
