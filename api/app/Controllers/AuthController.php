@@ -37,7 +37,7 @@ final class AuthController
             JsonResponse::error('Usuario o contraseña incorrectos.', 401);
         }
         $stmt = $db->prepare(
-            'SELECT id, username, email, full_name, password_hash, role, active, must_change_password
+            'SELECT id, username, email, full_name, password_hash, role, seller_code, active, must_change_password
              FROM apptms_admins
              WHERE (email = ? OR username = ?) AND active = 1
              LIMIT 1'
@@ -77,6 +77,7 @@ final class AuthController
                 'email' => $admin['email'] ?: null,
                 'fullName' => $admin['full_name'] ?: $admin['username'],
                 'role' => $role,
+                'sellerCode' => $role === 'Comercial' && $admin['seller_code'] !== null ? (int)$admin['seller_code'] : null,
                 'mustChangePassword' => ((int)($admin['must_change_password'] ?? 0) === 1),
             ],
             'expiresInSeconds' => SessionAuth::TTL_SECONDS,
@@ -107,6 +108,7 @@ final class AuthController
                 'email' => $admin['email'] ?: null,
                 'fullName' => $admin['full_name'] ?: $admin['username'],
                 'role' => $role,
+                'sellerCode' => $role === 'Comercial' && $admin['seller_code'] !== null ? (int)$admin['seller_code'] : null,
                 'mustChangePassword' => ((int)($admin['must_change_password'] ?? 0) === 1),
             ],
             'expiresInSeconds' => max(0, (int)$admin['expires_in_seconds']),

@@ -1,4 +1,4 @@
-import { getState, getRequestableQty, getLineStock, getNoteFollowUp, getNoteFollowUps } from "../data/store.js";
+import { getState, getRequestableQty, getLineStock, getNoteFollowUp, getNoteFollowUps, getCommercialSalesNotes, getCommercialRequests } from "../data/store.js";
 import { isReportStale } from "../data/report-freshness.js";
 import { badge, button, dataTable, notice, pageHeading, searchBar, sectionHeader, stockInfo, escapeHtml, formatDate } from "../components/ui.js";
 
@@ -69,7 +69,7 @@ function lockedLineRow(nvId, line) {
 }
 
 export function renderRequestForm(nvId = "") {
-  const { salesNotes } = getState();
+  const salesNotes = getCommercialSalesNotes();
   const availableNotes = salesNotes.filter((note) => note.status === "Abierta");
   const selectedNote = availableNotes.find((note) => note.id === nvId) || availableNotes[0];
   if (!selectedNote || !selectedNote.lines?.length) {
@@ -236,7 +236,9 @@ const rowFilterAttrs = ({ client, clientRut, seller, nv, date }) =>
 
 export function renderRequests() {
   const state = getState();
-  const { requests, activeRole, salesNotes, quotations } = state;
+  const { activeRole, quotations } = state;
+  const salesNotes = getCommercialSalesNotes();
+  const requests = getCommercialRequests();
   const canView = ["Comercial", "Gerencia"].includes(activeRole);
   const commercialRequests = canView ? requests.filter((request) => (request.type || "Comercial") === "Comercial") : [];
   const canCreate = ["Comercial", "Gerencia"].includes(activeRole);
@@ -249,8 +251,21 @@ export function renderRequests() {
   };
   const noteRows = (canView ? salesNotes : []).map((note) => {
     const rs = noteRequestStatus(note);
-    return `<tr data-search-row ${rowFilterAttrs({ client: note.client, clientRut: note.clientRut, seller: note.seller, nv: note.id, date: note.issueDate })}>
-    <td><button class="link-button" data-action="view-sales-note" data-id="${escapeHtml(note.id)}">${escapeHtml(note.id)}</button></td>
+    const lineRows = (note.lines || []).map((line) => `<tr>
+      <td>${escapeHtml(line.product)}${line.alerts?.length ? ` ${badge("Alerta", "warning")}` : ""}</td>
+      <td>${escapeHtml(line.code || "—")}</td>
+      <td>${escapeHtml(line.orderedQty ?? "—")}</td>
+      <td>${escapeHtml(line.deliveredQty ?? "—")}</td>
+      <td><strong>${escapeHtml(line.noteQty ?? "—")}</strong></td>
+      <td>${escapeHtml(line.unit || "—")}</td>
+      <td>${escapeHtml(line.warehouse || "—")}</td>
+      <td>${escapeHtml(line.deliveryDate || "—")}</td>
+    </tr>`).join("");
+    const detailRows = lineRows
+      ? `<div class="sales-note-detail__header"><strong>Artículos pendientes</strong><span>${note.lines.length} línea(s)</span></div><div class="table-wrap"><table class="data-table sales-note-lines"><thead><tr><th>Producto</th><th>Código</th><th>Pedido</th><th>Entregado</th><th>Pendiente</th><th>Unidad</th><th>Bodega</th><th>Entrega</th></tr></thead><tbody>${lineRows}</tbody></table></div>`
+      : '<p class="muted">La fuente no informa detalle de productos.</p>';
+    return `<tr class="row-clickable sales-note-row" data-action="toggle-sales-note-details" data-id="${escapeHtml(note.id)}" aria-expanded="false" data-search-row ${rowFilterAttrs({ client: note.client, clientRut: note.clientRut, seller: note.seller, nv: note.id, date: note.issueDate })}>
+    <td><span class="sales-note-toggle" aria-hidden="true">›</span><button class="link-button" data-action="view-sales-note" data-id="${escapeHtml(note.id)}">${escapeHtml(note.id)}</button></td>
     <td>${escapeHtml(note.client)}<small class="cell-subtitle">RUT ${escapeHtml(note.clientRut || "Pendiente")}</small></td>
     <td>${note.purchaseOrder ? escapeHtml(note.purchaseOrder) : '<span class="muted">—</span>'}</td>
     <td>${escapeHtml(note.seller)}</td><td>${escapeHtml(note.date)}</td><td>${badge(rs.label, rs.tone)}${rs.ids ? `<small class="cell-subtitle">${escapeHtml(rs.ids)}</small>` : ""}</td>
@@ -259,6 +274,8 @@ export function renderRequests() {
     <td>${canCreate && note.status === "Abierta" && note.lines?.length
       ? (rs.label === "Con solicitud" ? '<span class="muted">Totalmente solicitada</span>' : `<button class="button button--small button--primary" data-action="new-request-from-note" data-id="${escapeHtml(note.id)}">${rs.label === "Solicitud parcial" ? "Solicitar saldo" : "Crear solicitud"}</button>`)
       : '<span class="muted">Detalle pendiente / solo consulta</span>'}</td>
+  </tr><tr class="sales-note-detail" data-detail-for="${escapeHtml(note.id)}" hidden>
+    <td colspan="9"><div class="sales-note-detail__content">${detailRows}</div></td>
   </tr>`;
   });
   const quotationRows = (canView ? quotations : []).map((quotation) => `<tr data-search-row>

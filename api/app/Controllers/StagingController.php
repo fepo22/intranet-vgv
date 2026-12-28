@@ -32,16 +32,26 @@ final class StagingController
     public function sales(PDO $db, array $admin): never
     {
         try {
-            JsonResponse::send($this->salesPayload(reportsPdo($db)));
+            JsonResponse::send($this->salesPayload(reportsPdo($db), $admin));
         } catch (\Throwable $error) {
             error_log('Notas de venta staging: ' . $error::class);
             JsonResponse::error('No se pudieron cargar los pendientes desde el staging.', 503);
         }
     }
 
-    private function salesPayload(PDO $reports): array
+    private function salesPayload(PDO $reports, ?array $admin = null): array
     {
         $entry = (new StagingRepository($reports))->salesPending();
+        if (($admin['role'] ?? '') === 'Comercial') {
+            $sellerCode = $admin['seller_code'] !== null ? (int)$admin['seller_code'] : null;
+            $entry['notes'] = $sellerCode === null
+                ? []
+                : array_values(array_filter(
+                    $entry['notes'],
+                    static fn(array $note): bool => (int)($note['sellerCode'] ?? -1) === $sellerCode
+                ));
+            $entry['note_count'] = count($entry['notes']);
+        }
         $notes = $entry['notes'];
         $lineCount = array_sum(array_map(fn($note) => count($note['lines']), $notes));
         $alertCount = 0;
@@ -152,7 +162,7 @@ final class StagingController
             $payload = match ($type) {
                 'stock' => (new StagingRepository($reports))->stock(),
                 'ordenes-compra' => $this->ocPayload($reports),
-                'notas-venta' => $this->salesPayload($reports),
+                'notas-venta' => $this->salesPayload($reports, $admin),
             };
             JsonResponse::send($payload + [
                 'import' => ['id' => $uid, 'status' => $status, 'received' => $received],

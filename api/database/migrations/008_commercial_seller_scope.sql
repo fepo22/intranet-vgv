@@ -1,0 +1,2 @@
+ALTER TABLE apptms_admins
+  ADD COLUMN IF NOT EXISTS seller_code INT UNSIGNED NULL AFTER role;

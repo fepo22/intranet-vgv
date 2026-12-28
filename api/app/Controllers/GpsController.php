@@ -3,24 +3,180 @@ declare(strict_types=1);
 
 namespace Vgv\Intranet\Controllers;
 
+use PDO;
 use Vgv\Intranet\Services\OnwayClient;
 use Vgv\Intranet\Services\OnwayError;
+use Vgv\Intranet\Services\OnwayGate;
 use Vgv\Intranet\Support\JsonResponse;
 
 final class GpsController
 {
-    private static ?OnwayClient $client = null;
+    private const REFRESH_SECONDS = 3600;
     private OnwayClient $onway;
 
-    public function __construct(?OnwayClient $client = null)
+    private function odometerSnapshot(PDO $db, OnwayGate $gate, bool $includeLocation): array
     {
-        $this->onway = $client ?? (self::$client ??= new OnwayClient());
+        $refreshed = false;
+        $warning = null;
+        try {
+            $this->onway->ensureConfigured();
+            if ($this->refreshDue($gate->state())) {
+                $refreshed = $gate->synchronized(fn() => $this->refresh($db, $gate));
+            }
+        } catch (OnwayError $error) {
+            $warning = $error->getMessage();
+        }
+
+        $cached = $db->query('SELECT s.last_synced_at, s.last_warning, s.blocked_until, UNIX_TIMESTAMP() AS now_seconds,
+                GREATEST(s.next_refresh_at, s.blocked_until) AS next_refresh_at,
+                c.plate, c.mileage, c.device_id, c.imei, c.queried_at, c.source_payload
+            FROM apptms_gps_sync_state s LEFT JOIN apptms_gps_odometer_cache c ON 1 = 1
+            WHERE s.id = 1')->fetchAll();
+        if (!$cached) throw new \RuntimeException('Falta el estado de sincronización de Onway.');
+        $state = $cached[0];
+        $records = [];
+        $lastQuery = $state['last_synced_at'] !== null ? (int)$state['last_synced_at'] : 0;
+        foreach ($cached as $row) {
+            if ($row['plate'] === null) continue;
+            $queried = strtotime($row['queried_at'] . ' UTC');
+            $record = [
+                'plate' => (string)$row['plate'],
+                'mileage' => $row['mileage'] !== null ? (float)$row['mileage'] : null,
+                'deviceId' => $row['device_id'] ?: null,
+                'imei' => $row['imei'] ?: null,
+                'queriedAt' => $queried !== false ? gmdate('Y-m-d\TH:i:s\Z', $queried) : null,
+            ];
+            if ($includeLocation) {
+                $payload = json_decode($row['source_payload'] ?? 'null', true);
+                $record['location'] = $payload['location'] ?? null;
+            }
+            $records[] = $record;
+            $lastQuery = max($lastQuery, $queried ?: 0);
+        }
+        return [
+            'records' => $records,
+            'count' => count($records),
+            'refreshed' => $refreshed,
+            'cached' => !$refreshed,
+            'freshUntil' => $lastQuery ? gmdate('Y-m-d\TH:i:s\Z', $lastQuery + self::REFRESH_SECONDS) : null,
+            'queriedAt' => $lastQuery ? gmdate('Y-m-d\TH:i:s\Z', $lastQuery) : null,
+            'nextRefreshAt' => (int)$state['next_refresh_at'] ? gmdate('Y-m-d\TH:i:s\Z', (int)$state['next_refresh_at']) : null,
+            'warning' => $warning ?? $state['last_warning'] ?? ((int)$state['blocked_until'] > (int)$state['now_seconds']
+                ? 'Onway está en pausa para respetar el límite de consultas.' : null),
+        ];
     }
 
-    public function run(string $path, string $method): never
+    private function refreshDue(array $state): bool
+    {
+        return intdiv((int)$state['now_ms'], 1000) >= max((int)$state['next_refresh_at'], (int)$state['blocked_until']);
+    }
+
+    private function refresh(PDO $db, OnwayGate $gate): bool
+    {
+        $state = $gate->state();
+        if (!$this->refreshDue($state)) return false;
+        // Reserve the hourly attempt before contacting Entel, even if the request fails or returns no vehicles.
+        $stmt = $db->prepare('UPDATE apptms_gps_sync_state SET next_refresh_at = ? WHERE id = 1');
+        $stmt->execute([intdiv((int)$state['now_ms'] + 999, 1000) + self::REFRESH_SECONDS]);
+
+        try {
+            $result = $this->fetchAll(
+                fn(array $query) => $this->onway->listAutomotors($query),
+                ['automotorExpandEnum' => 'geolocationInfo', 'autotomotFieldSortEnum' => 'plate', 'directionSortEnum' => 'asc']
+            );
+            $records = $this->normalizeVehicles($result['content']);
+        } catch (OnwayError $error) {
+            $stmt = $db->prepare('UPDATE apptms_gps_sync_state SET last_warning = ? WHERE id = 1');
+            $stmt->execute([$error->getMessage()]);
+            throw $error;
+        }
+
+        $synced = intdiv((int)$gate->state()['now_ms'], 1000);
+        $db->beginTransaction();
+        try {
+            $db->exec('DELETE FROM apptms_gps_odometer_cache');
+            $insert = $db->prepare('INSERT INTO apptms_gps_odometer_cache
+                (plate, mileage, device_id, imei, source_payload, queried_at) VALUES (?, ?, ?, ?, ?, ?)');
+            foreach ($records as $plate => $record) {
+                $insert->execute([
+                    $plate, $record['mileage'], $record['deviceId'], $record['imei'],
+                    json_encode(['location' => $record['location']], JSON_THROW_ON_ERROR), gmdate('Y-m-d H:i:s', $synced),
+                ]);
+            }
+            $stmt = $db->prepare('UPDATE apptms_gps_sync_state
+                SET last_synced_at = ?, last_warning = NULL WHERE id = 1');
+            $stmt->execute([$synced]);
+            $db->commit();
+        } catch (\Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
+        }
+        return true;
+    }
+
+    private function normalizeVehicles(array $rows): array
+    {
+        $records = [];
+        foreach ($rows as $row) {
+            if (!is_array($row) || !is_string($row['plate'] ?? null)) {
+                throw new OnwayError('Onway devolvió un vehículo sin patente válida.');
+            }
+            $plate = strtoupper(preg_replace('/[^A-Z0-9]/i', '', $row['plate']));
+            if ($plate === '' || strlen($plate) > 20 || isset($records[$plate])) {
+                throw new OnwayError('Onway devolvió una patente inválida o duplicada.');
+            }
+            $odometer = $row['expand']['currentOdometer'] ?? null;
+            if (is_array($odometer)) $odometer = $odometer['value'] ?? $odometer['odometer'] ?? $odometer['km'] ?? null;
+            $records[$plate] = [
+                'mileage' => $this->numberInRange($odometer, 0, 9999999999999.99),
+                'deviceId' => is_string($row['deviceId'] ?? null) ? $row['deviceId'] : null,
+                'imei' => is_scalar($row['imei'] ?? null) ? (string)$row['imei'] : null,
+                'location' => $this->normalizeLocation($row['expand']['lastLocation'] ?? null),
+            ];
+        }
+        return $records;
+    }
+
+    private function numberInRange(mixed $value, float $min, float $max): ?float
+    {
+        return is_numeric($value) && (float)$value >= $min && (float)$value <= $max ? (float)$value : null;
+    }
+
+    private function normalizeLocation(mixed $location): ?array
+    {
+        if (!is_array($location)) return null;
+        $latitude = $this->numberInRange($location['latitude'] ?? null, -90, 90);
+        $longitude = $this->numberInRange($location['longitude'] ?? null, -180, 180);
+        if ($latitude === null || $longitude === null) return null;
+        return [
+            'latitude' => $latitude,
+            'longitude' => $longitude,
+            'recordedAt' => $this->utcDate($location['messageTime'] ?? null) ?? $this->utcDate($location['generatedTime'] ?? null),
+        ];
+    }
+
+    private function utcDate(mixed $value): ?string
+    {
+        if (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?$/D', $value)) {
+            return null;
+        }
+        $parsed = date_parse($value);
+        if ($parsed['warning_count'] || $parsed['error_count']) return null;
+        $utc = new \DateTimeZone('UTC');
+        $date = new \DateTimeImmutable($value, $utc);
+        return $date->setTimezone($utc)->format('Y-m-d\TH:i:s\Z');
+    }
+
+    public function run(PDO $db, string $path, string $method, bool $includeLocation = false): never
     {
         try {
-            $payload = $this->dispatch($path, $method);
+            $gate = new OnwayGate($db);
+            $this->onway = new OnwayClient($gate);
+            if ($path === '/api/gps/odometros') {
+                if (!in_array($method, ['GET','POST'], true)) JsonResponse::error('Método no permitido.', 405);
+                JsonResponse::send($this->odometerSnapshot($db, $gate, $includeLocation));
+            }
+            $payload = $gate->synchronized(fn() => $this->dispatch($path, $method));
             JsonResponse::send(is_array($payload) ? $payload : ['value'=>$payload]);
         } catch (OnwayError $error) {
             JsonResponse::error($error->getMessage(), $error->status, $error->upstreamStatus ? ['upstreamStatus'=>$error->upstreamStatus] : []);
@@ -127,14 +283,20 @@ final class GpsController
     private function fetchAll(callable $fetchPage, array $baseQuery): array
     {
         $content = [];
-        $records = 0;
         for ($page = 0; $page < 40; $page++) {
             $result = $fetchPage(['page'=>$page,'pageSize'=>50] + $baseQuery);
-            $items = is_array($result['content'] ?? null) ? $result['content'] : [];
-            $records = (int)($result['records'] ?? $records);
+            $items = $result['content'] ?? null;
+            $records = $result['records'] ?? null;
+            if (!is_array($items) || !array_is_list($items) || count($items) > 50
+                || filter_var($records, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]) === false) {
+                throw new OnwayError('Onway devolvió una página de vehículos o dispositivos inválida.');
+            }
             $content = array_merge($content, $items);
-            if (count($items) < 50 || ($records && count($content) >= $records)) break;
+            if (count($content) === (int)$records) return ['records'=>(int)$records, 'content'=>$content];
+            if (count($items) < 50 || count($content) > (int)$records) {
+                throw new OnwayError('Onway devolvió una lista incompleta. Se conservaron los últimos datos.');
+            }
         }
-        return ['records'=>$records ?: count($content),'content'=>$content];
+        throw new OnwayError('La lista Onway superó el máximo de páginas por consulta.');
     }
 }

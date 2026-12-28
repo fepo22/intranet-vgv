@@ -40,14 +40,21 @@ try {
     if (!in_array('must_change_password', $adminColumns, true)) {
         $db->exec("ALTER TABLE apptms_admins ADD COLUMN must_change_password TINYINT(1) NOT NULL DEFAULT 0");
     }
+    if (!in_array('seller_code', $adminColumns, true)) {
+        $db->exec("ALTER TABLE apptms_admins ADD COLUMN seller_code INT UNSIGNED NULL AFTER role");
+    }
     $runFile($db, '004_auth_roles.sql');
     $runFile($db, '005_account_operations.sql');
     $runFile($db, '006_staff_tables.sql');
+    $runFile($db, '009_gps_odometer_cache.sql');
+    $runFile($db, '011_gps_sync_state.sql');
 
     // Reportes de Compudata e integración del extractor: base principal salvo que STAGING_DB_NAME esté definido.
     $reports = reportsPdo($db);
     $runFile($reports, '002_integration.sql');
     $runFile($reports, '003_compudata_reports.sql');
+    $runFile($reports, '007_tolls.sql');
+    $runFile($reports, '010_fuel.sql');
     echo "Migración completada.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, 'Migración fallida: ' . $error->getMessage() . PHP_EOL);

@@ -13,3 +13,9 @@ legacy/node-server/server/data/
 server/data/
 Intranet.zip
 Intranet-deploy.zip
+*.zip
+dist/
+.vscode/
+Customer API*.pdf
+# Fixtures locales de vista previa: contienen datos operativos reales.
+src/data/simulated-*.json

@@ -1,6 +1,7 @@
 const state = {
   activeRole: "Gerencia",
   activeUserName: "",
+  activeSellerCode: null,
   adminUsers: [],
   users: [
     { id: "USR-000", code: 0, name: "Oficina 3", email: "Pendiente", roles: ["Comercial"], status: "Activo" },
@@ -22,7 +23,7 @@ const state = {
     { id: "USR-022", code: 22, name: "Pilar Velozo", email: "Pendiente", roles: ["Comercial"], status: "Activo" },
     { id: "USR-023", code: 23, name: "Vanessa Vera", email: "Pendiente", roles: ["Comercial"], status: "Activo" },
     { id: "USR-024", code: 24, name: "Vanessa Vera", email: "Pendiente", roles: ["Comercial"], status: "Activo" },
-    { id: "USR-025", code: 25, name: "Alejandra Ravanal", email: "Pendiente", roles: ["Comercial"], status: "Activo" },
+    { id: "USR-025", code: 25, name: "Alejandra Rabanal", email: "Pendiente", roles: ["Comercial"], status: "Activo" },
     { id: "USR-026", code: 26, name: "Mario Ardiman", email: "Pendiente", roles: ["Comercial"], status: "Activo" },
     { id: "USR-027", code: 27, name: "Ricardo Ruiz", email: "Pendiente", roles: ["Comercial"], status: "Activo" }
   ],
@@ -37,6 +38,11 @@ const state = {
     { id: "VH-008", plate: "VRYB-67", brand: "Mitsubishi Fuso", model: "FUSO 1017", year: 2026, capacityKg: 6200, volumeM3: null, mileage: 0, status: "Disponible", assignment: "" }
   ],
   maintenance: [],
+  tolls: [],
+  tollsMeta: null,
+  fuel: [],
+  fuelMeta: null,
+  gpsOdometers: { queriedAt: null, nextRefreshAt: null, warning: "", simulated: false },
   maintenancePeriod: "year",
   drivers: [
     { id: "DRV-001", name: "Tolentino Santos", rut: "Pendiente", phone: "Pendiente", status: "Disponible", assignment: "" },
@@ -106,6 +112,71 @@ export function setOcError(error) {
   state.oc = { status: "error", meta: null, lines: [], error };
 }
 
+export function setTollRecords(rows, meta = null) {
+  state.tolls = (Array.isArray(rows) ? rows : []).map((row, index) => ({
+    id: `PEA-DB-${index + 1}`,
+    vehicleId: state.vehicles.find((vehicle) =>
+      vehicle.plate.replace("-", "").toUpperCase() === String(row.plate || "").replace("-", "").toUpperCase()
+    )?.id || "",
+    date: row.toll_date || "",
+    month: row.toll_month || "",
+    cost: Number(row.amount) || 0,
+    mileage: 0,
+    plaza: row.toll_point || "Sin detalle",
+    highway: row.highway || "",
+    hour: row.toll_hour || "",
+    plate: row.plate || "",
+    className: row.vehicle_class || "",
+    source: "consolidado",
+  }));
+  state.tollsMeta = meta;
+}
+
+export function setFuelRecords(rows, meta = null) {
+  state.fuel = (Array.isArray(rows) ? rows : []).map((row, index) => ({
+    id: `COM-${index + 1}`,
+    plate: String(row.plate || "").replace("-", "").toUpperCase(),
+    displayPlate: String(row.plate || "").toUpperCase(),
+    month: row.fuel_month || row.month || "",
+    cost: Number(row.amount) || 0,
+  }));
+  state.fuelMeta = meta;
+}
+
+export function getFuelRecords() {
+  return state.fuel.slice();
+}
+
+export function getFuelExpenses(vehicleOrPlate = "", period = state.maintenancePeriod) {
+  const plate = typeof vehicleOrPlate === "string"
+    ? vehicleOrPlate
+    : vehicleOrPlate?.plate || "";
+  const normalized = plate.replace(/[^A-Z0-9]/gi, "").toUpperCase();
+  let records = state.fuel.filter((item) =>
+    item.plate.replace(/[^A-Z0-9]/gi, "").toUpperCase() === normalized
+  );
+  const [year, month] = MAINTENANCE_TODAY.split("-");
+  const start = period === "month" ? `${year}-${month}-01` : period === "year" ? `${year}-01-01` : "";
+  if (start) records = records.filter((item) => item.month >= start.slice(0, 7));
+  return records.reduce((sum, item) => sum + item.cost, 0);
+}
+
+const onwayPlate = (plate) => String(plate || "").replace(/[^A-Z0-9]/gi, "").toUpperCase();
+let onwayRecords = new Map();
+
+export function setVehicleGpsOdometers(records, queriedAt, { nextRefreshAt = null, warning = "", simulated = false } = {}) {
+  onwayRecords = new Map(records.map((record) => [onwayPlate(record.plate), record]));
+  state.gpsOdometers = { queriedAt, nextRefreshAt, warning, simulated };
+}
+
+export function setVehicleGpsError(warning) {
+  state.gpsOdometers.warning = warning;
+}
+
+export function getVehicleOnwayRecord(vehicle) {
+  return onwayRecords.get(onwayPlate(vehicle.plate));
+}
+
 export function setImports(summary, list, readAt) {
   state.imports = { status: "ok", summary, list, readAt, error: "" };
 }
@@ -123,10 +194,11 @@ export function getCommitmentVsStock() {
     for (const line of note.lines || []) {
       const qty = Number(line.noteQty) || 0;
       if (qty <= 0) continue;
-      const row = byCode.get(line.code) || { code: line.code, product: line.product, unit: line.unit, committed: 0, unrequested: 0, notes: new Set() };
+      const row = byCode.get(line.code) || { code: line.code, product: line.product, unit: line.unit, committed: 0, unrequested: 0, notes: new Set(), deliveryDates: new Set() };
       row.committed += qty;
       row.unrequested += getRequestableQty(note.id, line.code);
       row.notes.add(note.id);
+      if (line.deliveryDate) row.deliveryDates.add(line.deliveryDate);
       byCode.set(line.code, row);
     }
   }
@@ -146,6 +218,7 @@ export function getCommitmentVsStock() {
       committed: Math.round(row.committed * 1000) / 1000,
       unrequested: Math.round(row.unrequested * 1000) / 1000,
       noteCount: row.notes.size,
+      deliveryDates: [...row.deliveryDates].sort(),
       stockKnown: Boolean(item),
       warehouses,
       stockTotal,
@@ -169,7 +242,7 @@ export function getLineStock(request, line) {
   return { found: true, warehouse, own, others, suggested, status, unit: item.unit };
 }
 
-const COLLECTIONS = ["quotations", "purchaseOrders", "requests", "plans", "stops", "guides", "reviewCases", "incidents", "audit", "maintenance", "noteFollowUps"];
+const COLLECTIONS = ["quotations", "purchaseOrders", "requests", "plans", "stops", "guides", "reviewCases", "incidents", "audit", "maintenance", "tolls", "fuel", "noteFollowUps"];
 const pickFields = (items) => Object.fromEntries(items.map((item) => [item.id, { assignment: item.assignment, status: item.status, mileage: item.mileage }]));
 
 // Datos operativos persistidos; usuarios, flota y conductores base siguen viniendo del código.
@@ -235,6 +308,29 @@ export function setActiveUserName(name) {
   state.activeUserName = name;
 }
 
+export function setActiveSellerCode(sellerCode) {
+  state.activeSellerCode = Number.isInteger(sellerCode) ? sellerCode : null;
+}
+
+export function getCommercialSalesNotes() {
+  if (state.activeRole !== "Comercial") return state.salesNotes;
+  if (state.activeSellerCode === null) return [];
+  return state.salesNotes.filter((note) => Number(note.sellerCode) === state.activeSellerCode);
+}
+
+export function getCommercialRequests() {
+  if (state.activeRole !== "Comercial") {
+    return state.requests.filter((request) => (request.type || "Comercial") === "Comercial");
+  }
+  if (state.activeSellerCode === null) return [];
+  return state.requests.filter((request) =>
+    (request.type || "Comercial") === "Comercial"
+    && state.salesNotes.some((note) =>
+      note.id === request.nvId && Number(note.sellerCode) === state.activeSellerCode
+    )
+  );
+}
+
 export function setActiveRole(role) {
   state.activeRole = role;
 }
@@ -271,6 +367,10 @@ export function getRequestableQty(nvId, code) {
 export function createRequest(input) {
   const note = state.salesNotes.find((item) => item.id === input.nvId);
   if (!note) throw new Error("Selecciona una NV válida.");
+  if (state.activeRole === "Comercial"
+    && (state.activeSellerCode === null || Number(note.sellerCode) !== state.activeSellerCode)) {
+    throw new Error("Solo puedes crear solicitudes para tus propias Notas de Venta.");
+  }
   if (!input.lines.length) throw new Error("Agrega al menos un material a la solicitud.");
 
   const lines = input.lines.map((line, index) => {
@@ -778,6 +878,55 @@ export function getPeriodExpenses(period = state.maintenancePeriod) {
   const [year, month] = MAINTENANCE_TODAY.split("-");
   const start = period === "month" ? `${year}-${month}-01` : period === "year" ? `${year}-01-01` : "";
   return state.maintenance.filter((item) => !start || (item.date >= start && item.date <= MAINTENANCE_TODAY)).reduce((sum, item) => sum + item.cost, 0);
+}
+
+export function getTollRecords(vehicleId = "") {
+  return state.tolls
+    .filter((item) => !vehicleId || item.vehicleId === vehicleId)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+}
+
+export function getTollExpenses(vehicleId = "", period = state.maintenancePeriod) {
+  const [year, month] = MAINTENANCE_TODAY.split("-");
+  const start = period === "month" ? `${year}-${month}-01` : period === "year" ? `${year}-01-01` : "";
+  return getTollRecords(vehicleId)
+    .filter((item) => !start || (item.date >= start && item.date <= MAINTENANCE_TODAY))
+    .reduce((sum, item) => sum + item.cost, 0);
+}
+
+export function getVehicleGpsMileage(vehicle) {
+  const gpsMileage = getVehicleOnwayRecord(vehicle)?.mileage;
+  if (Number.isFinite(gpsMileage) && gpsMileage >= 0) return gpsMileage;
+  return Number(vehicle.mileage) || 0;
+}
+
+export function importTollRecords(rows, user) {
+  let imported = 0;
+  for (const row of rows) {
+    const vehicle = state.vehicles.find((item) => item.plate.trim().toUpperCase() === row.plate.trim().toUpperCase());
+    if (!vehicle) throw new Error(`Patente no encontrada: ${row.plate}`);
+    const date = row.date.trim();
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) throw new Error(`Fecha inválida para ${row.plate}. Usa AAAA-MM-DD.`);
+    const cost = Number(String(row.cost).replace(/\./g, "").replace(",", "."));
+    const mileage = Number(String(row.mileage).replace(/\./g, "").replace(",", "."));
+    if (!Number.isFinite(cost) || cost < 0) throw new Error(`Costo inválido para ${row.plate}.`);
+    if (!Number.isFinite(mileage) || mileage < 0) throw new Error(`Kilometraje inválido para ${row.plate}.`);
+    state.tolls.push({
+      id: `PEA-${String(Date.now()).slice(-8)}-${imported + 1}`,
+      vehicleId: vehicle.id,
+      date,
+      cost,
+      mileage,
+      plaza: row.plaza || "Sin detalle",
+      source: "import",
+    });
+    if (mileage > vehicle.mileage) {
+      vehicle.mileage = mileage;
+    }
+    imported += 1;
+  }
+  if (imported) logEvent(user, "Importó peajes", "Peajes", `${imported} registro(s) cargado(s)`);
+  return imported;
 }
 
 export function createMaintenanceRecord(input, user) {

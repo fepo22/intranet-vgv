@@ -17,6 +17,38 @@ final class StateController
         if (!$row) JsonResponse::send([]);
         $payload = json_decode((string)$row['payload'], true);
         if (!is_array($payload)) JsonResponse::error('El estado guardado no contiene JSON válido.', 500);
+        if (($admin['role'] ?? '') === 'Comercial') {
+            $sellerCode = $admin['seller_code'] !== null ? (int)$admin['seller_code'] : null;
+            $scopedNotes = [];
+            foreach ((array)($payload['salesNotes'] ?? []) as $note) {
+                if ($sellerCode !== null && (int)($note['sellerCode'] ?? -1) === $sellerCode) {
+                    $scopedNotes[] = $note;
+                }
+            }
+            $scopedNvIds = array_fill_keys(array_map(static fn(array $note): string => (string)$note['id'], $scopedNotes), true);
+            $payload['salesNotes'] = $scopedNotes;
+            $payload['requests'] = array_values(array_filter(
+                (array)($payload['requests'] ?? []),
+                static fn(array $request): bool =>
+                    isset($scopedNvIds[(string)($request['nvId'] ?? '')])
+            ));
+            $payload['users'] = array_values(array_filter(
+                (array)($payload['users'] ?? []),
+                static fn(array $user): bool => $sellerCode !== null && (int)($user['code'] ?? -1) === $sellerCode
+            ));
+            $payload['adminUsers'] = [];
+            $payload['stock'] = [];
+            $payload['oc'] = [];
+            $payload['purchaseOrders'] = [];
+            $payload['plans'] = [];
+            $payload['guides'] = [];
+            $payload['stops'] = [];
+            $payload['vehicles'] = [];
+            $payload['drivers'] = [];
+            $payload['reviewCases'] = [];
+            $payload['incidents'] = [];
+            $payload['maintenances'] = [];
+        }
         JsonResponse::send($payload);
     }
 

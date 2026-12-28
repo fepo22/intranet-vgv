@@ -44,6 +44,11 @@ final class ApiRouter
             Auth::requireCsrf($db, $admin);
             (new UserAdminController())->create($db, $admin);
         }
+        if ($path === '/api/admin/users/import' && $method === 'POST') {
+            $admin = Auth::require($db);
+            Auth::requireCsrf($db, $admin);
+            (new UserAdminController())->import($db, $admin);
+        }
         if (preg_match('#^/api/admin/users/(\\d+)$#', $path, $matches)) {
             $admin = Auth::require($db);
             Auth::requireCsrf($db, $admin);
@@ -74,6 +79,12 @@ final class ApiRouter
 
         if (str_starts_with($path, '/api/')) {
             $admin = Auth::require($db);
+        }
+        if ($path === '/api/gps/odometros') {
+            Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo', 'Facturación', 'Conductor']);
+            if ($method === 'POST') Auth::requireCsrf($db, $admin);
+            $includeLocation = in_array($admin['role'] ?? '', ['Gerencia', 'Administrativo'], true);
+            (new GpsController())->run($db, $path, $method, $includeLocation);
         }
         if ($path === '/api/integraciones/importaciones' && $method === 'GET') {
             Auth::requireRole($admin, ['Gerencia', 'Administrativo']);
@@ -127,12 +138,30 @@ final class ApiRouter
             Auth::requireRole($admin, ['Gerencia', 'Abastecimiento']);
             (new StagingController())->oc($db, $admin);
         }
-        if (str_starts_with($path, '/api/gps')) {
-            Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo', 'Facturación', 'Conductor']);
+        if ($path === '/api/autopistas' && $method === 'GET') {
+            Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo']);
+            (new \Vgv\Intranet\Controllers\TollController())->list($db);
+        }
+        if ($path === '/api/autopistas/archivo' && $method === 'POST') {
+            Auth::requireCsrf($db, $admin);
+            Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo']);
+            (new \Vgv\Intranet\Controllers\TollController())->upload($db, $admin);
+        }
+        if ($path === '/api/combustible' && $method === 'GET') {
+            Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo']);
+            (new \Vgv\Intranet\Controllers\FuelController())->list($db);
+        }
+        if ($path === '/api/combustible/archivo' && $method === 'POST') {
+            Auth::requireCsrf($db, $admin);
+            Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo']);
+            (new \Vgv\Intranet\Controllers\FuelController())->upload($db, $admin);
+        }
+        if (str_starts_with($path, '/api/gps/')) {
+            Auth::requireRole($admin, ['Gerencia', 'Administrativo']);
             if (in_array($method, ['POST','PUT','DELETE','PATCH'], true)) {
                 Auth::requireCsrf($db, $admin);
             }
-            (new GpsController())->run($path, $method);
+            (new GpsController())->run($db, $path, $method);
         }
         JsonResponse::error('Ruta no encontrada.', 404);
     }

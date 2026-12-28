@@ -35,7 +35,7 @@ Copia `api/.env.example` a `api/.env`, restringe permisos a `0600` y configura:
   La API escribe en estas tablas al recibir los envíos del extractor, por lo que la cuenta necesita
   `SELECT`, `INSERT`, `UPDATE` y `DELETE`.
 - `INTEGRATION_*`: límites de la integración con el extractor (ver `docs/INTEGRACION_EXTRACTOR.md`).
-- `ONWAY_*`: integración GPS opcional.
+- `ONWAY_*`: integración GPS opcional, desactivada por defecto (ver sección 6).
 - `APP_URL`: dominio HTTPS exacto.
 - `CORS_ALLOWED_ORIGINS`: dominio del frontend GitHub Pages.
 
@@ -59,3 +59,31 @@ una base de datos activa sin antes verificar que las tablas no serán truncadas.
 Sube primero el backend, ejecuta migraciones y luego actualiza el frontend.
 Reinicia/recarga el subdominio desde cPanel. Verifica `/api/auth/session`,
 `/api/estado`, `/api/stock`, `/api/notas-pendientes` y `/api/oc`.
+
+## 6. Activación de Entel Onway
+
+1. Deja `ONWAY_ENABLED=0` mientras actualizas el backend, ejecutas las migraciones
+   `009_gps_odometer_cache.sql` y `011_gps_sync_state.sql` mediante `database/migrate.php`
+   y publicas el frontend. Verifica que PHP tenga `curl`.
+2. Configura las credenciales Onway exclusivamente en el servidor. El token se reutiliza
+   hasta su vencimiento y se guarda en `api/storage/onway-token.json` por defecto.
+   Si defines `ONWAY_TOKEN_CACHE_PATH`, usa una ruta privada y escribible por PHP, fuera
+   del Document Root. No compartas ese archivo ni publiques su contenido.
+3. Antes de activar `ONWAY_ENABLED=1`, coordina el consumo por IP de salida: Entel cuenta
+   hasta dos solicitudes por segundo en total por IP. Todos los procesos de esta intranet
+   deben usar la misma base operativa para compartir el bloqueo y la pausa. Si hay otro
+   conector Onway en la misma IP (incluidos el sistema legado y Mantención de Flota),
+   no lo actives en paralelo sin coordinar el presupuesto con Entel o centralizar las consultas.
+4. Con una sesión de Gerencia o Administrativo, abre **Control → GPS** y compara el
+   odómetro, las coordenadas y la hora del último reporte de una patente conocida.
+   La actualización se solicita desde GPS o el Dashboard de control, no mientras se
+   navega por otros módulos. **Consultar Onway** no fuerza una segunda sincronización:
+   la caché se comparte y se reserva como máximo un intento por hora, incluso ante errores
+   o una flota vacía. Las solicitudes salientes se espacian al menos 1,1 segundos
+   y cada página admite hasta 50 vehículos.
+   Si Entel devuelve `429`, se conservan los datos anteriores y se pausa el tráfico,
+   respetando `Retry-After` cuando lo envía. No uses consultas en paralelo para probarlo.
+
+Esta pantalla muestra la última ubicación informada, no un mapa ni seguimiento en vivo.
+Para detener las solicitudes, cambia `ONWAY_ENABLED=0`; las lecturas guardadas seguirán
+disponibles y la pantalla indicará que la integración está desactivada.

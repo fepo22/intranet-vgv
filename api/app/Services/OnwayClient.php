@@ -3,22 +3,13 @@ declare(strict_types=1);
 
 namespace Vgv\Intranet\Services;
 
-final class OnwayError extends \RuntimeException
-{
-    public function __construct(string $message, public int $status = 502, public ?int $upstreamStatus = null)
-    {
-        parent::__construct($message);
-    }
-}
-
 final class OnwayClient
 {
     private ?array $token = null;
     private ?array $session = null;
-    private float $lastRequestAt = 0;
     private array $config;
 
-    public function __construct()
+    public function __construct(private OnwayGate $gate)
     {
         $missing = [];
         foreach (['ONWAY_CLIENT_ID','ONWAY_CLIENT_SECRET','ONWAY_USERNAME','ONWAY_PASSWORD'] as $name) {
@@ -36,12 +27,16 @@ final class OnwayClient
             'authUrl'=>(string)envValue('ONWAY_AUTH_URL','https://location-world.auth0.com/oauth/token'),
             'audience'=>(string)envValue('ONWAY_AUDIENCE','https://customer-api.location-world.com'),
             'baseUrl'=>"{$api}/v1/" . rawurlencode($domain) . '/' . rawurlencode($subdomain),
-            'cache'=>(string)envValue('ONWAY_TOKEN_CACHE_PATH',''),
+            'cache'=>(string)(envValue('ONWAY_TOKEN_CACHE_PATH') ?: dirname(__DIR__, 2) . '/storage/onway-token.json'),
+            'caBundle'=>(string)envValue('ONWAY_CA_BUNDLE',''),
         ];
     }
 
     public function ensureConfigured(): void
     {
+        if (envValue('ONWAY_ENABLED') !== '1') {
+            throw new OnwayError('La integración Onway está desactivada en el servidor.', 503);
+        }
         if ($this->config['missing']) {
             throw new OnwayError(
                 'Integración GPS no configurada. Faltan variables de entorno: ' . implode(', ', $this->config['missing']) . '.',
@@ -61,24 +56,29 @@ final class OnwayClient
         ];
     }
 
-    private function throttled(callable $request)
-    {
-        $elapsed = microtime(true) - $this->lastRequestAt;
-        if ($elapsed < 0.55) usleep((int)((0.55 - $elapsed) * 1000000));
-        $this->lastRequestAt = microtime(true);
-        return $request();
-    }
-
     private function rawRequest(string $method, string $url, array $headers = [], ?array $body = null): array
     {
+        return $this->gate->send(fn() => $this->sendHttp($method, $url, $headers, $body));
+    }
+
+    private function sendHttp(string $method, string $url, array $headers, ?array $body): array
+    {
         $ch = curl_init($url);
+        $retryAfter = null;
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER=>true,
             CURLOPT_CUSTOMREQUEST=>$method,
             CURLOPT_HTTPHEADER=>$headers,
-            CURLOPT_TIMEOUT=>20,
-            CURLOPT_CONNECTTIMEOUT=>10,
+            CURLOPT_TIMEOUT=>10,
+            CURLOPT_CONNECTTIMEOUT=>5,
+            CURLOPT_HEADERFUNCTION=>static function ($handle, string $line) use (&$retryAfter): int {
+                if (stripos($line, 'Retry-After:') === 0) $retryAfter = trim(substr($line, 12));
+                return strlen($line);
+            },
         ]);
+        if ($this->config['caBundle'] !== '' && is_file($this->config['caBundle'])) {
+            curl_setopt($ch, CURLOPT_CAINFO, $this->config['caBundle']);
+        }
         if ($body !== null) curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body));
         $text = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
@@ -86,18 +86,25 @@ final class OnwayClient
         curl_close($ch);
         if ($text === false || $error) throw new OnwayError('No se pudo conectar con Onway.', 503);
         $json = $text !== '' ? json_decode($text, true) : null;
-        return ['status'=>$code, 'body'=>is_array($json) ? $json : null];
+        return ['status'=>$code, 'body'=>is_array($json) ? $json : null, 'retryAfter'=>$retryAfter];
     }
 
     private function getToken(): string
     {
-        if ($this->token && $this->token['expiresAt'] - 300 > time()) return $this->token['value'];
-        if ($this->config['cache'] !== '' && is_file($this->config['cache'])) {
-            $cached = json_decode((string)file_get_contents($this->config['cache']), true);
-            if (isset($cached['value'], $cached['expiresAt']) && (int)$cached['expiresAt'] - 300 > time()) {
+        if ($this->token && $this->token['expiresAt'] > time()) return $this->token['value'];
+        $cache = $this->config['cache'];
+        if (is_file($cache)) {
+            $contents = file_get_contents($cache);
+            if ($contents === false) throw new OnwayError('No se pudo leer la caché privada del token Onway.', 503);
+            $cached = json_decode($contents, true);
+            if (is_string($cached['value'] ?? null) && $cached['value'] !== '' && (int)($cached['expiresAt'] ?? 0) > time()) {
                 $this->token = ['value'=>(string)$cached['value'],'expiresAt'=>(int)$cached['expiresAt'],'scope'=>(string)($cached['scope'] ?? '')];
                 return $this->token['value'];
             }
+        }
+        $dir = dirname($cache);
+        if ((!is_dir($dir) && !mkdir($dir, 0700, true)) || !is_writable($dir) || (is_file($cache) && !is_writable($cache))) {
+            throw new OnwayError('La caché privada del token Onway no permite escritura.', 503);
         }
         $response = $this->rawRequest('POST', $this->config['authUrl'], ['Content-Type: application/json'], [
             'client_id'=>$this->config['clientId'],
@@ -112,13 +119,17 @@ final class OnwayClient
         }
         $access = (string)($response['body']['access_token'] ?? '');
         if ($access === '') throw new OnwayError('Auth0 no entregó un token de acceso para Onway.', 502);
-        $expiresIn = max(300, (int)($response['body']['expires_in'] ?? 86400));
+        $expiresIn = (int)($response['body']['expires_in'] ?? 0);
+        if ($expiresIn <= 0) throw new OnwayError('Onway no indicó una vigencia válida para el token.', 502);
         $this->token = ['value'=>$access,'expiresAt'=>time()+$expiresIn,'scope'=>(string)($response['body']['scope'] ?? '')];
-        if ($this->config['cache'] !== '') {
-            $dir = dirname($this->config['cache']);
-            if (!is_dir($dir)) mkdir($dir, 0700, true);
-            file_put_contents($this->config['cache'], json_encode($this->token), LOCK_EX);
-            @chmod($this->config['cache'], 0600);
+        $previousMask = umask(0077);
+        try {
+            if (file_put_contents($cache, json_encode($this->token, JSON_THROW_ON_ERROR), LOCK_EX) === false
+                || !chmod($cache, 0600)) {
+                throw new OnwayError('No se pudo guardar la caché privada del token Onway.', 503);
+            }
+        } finally {
+            umask($previousMask);
         }
         return $access;
     }
@@ -127,12 +138,12 @@ final class OnwayClient
     {
         $this->ensureConfigured();
         if ($this->session) return $this->session;
-        $response = $this->throttled(fn() => $this->rawRequest(
+        $response = $this->rawRequest(
             'POST',
             $this->config['baseUrl'] . '/sessions',
             ['Authorization: Bearer ' . $this->getToken(), 'Content-Type: application/json', 'api-version: 1.0'],
             ['username'=>$this->config['username'],'password'=>$this->config['password']]
-        ));
+        );
         if ($response['status'] === 401) throw new OnwayError('Onway rechazó el usuario o la contraseña de la plataforma.', 502, 401);
         if ($response['status'] < 200 || $response['status'] >= 300) throw $this->mapUpstream($response['status']);
         if (empty($response['body']['clientId']) || empty($response['body']['userId'])) {
@@ -146,33 +157,18 @@ final class OnwayClient
         return $this->session;
     }
 
-    public function request(string $method, string $path, array $query = [], ?array $body = null): mixed
+    private function request(string $method, string $path, array $query = [], ?array $body = null): mixed
     {
         $this->ensureConfigured();
-        $renewed = false;
-        for ($attempt = 0; $attempt < 4; $attempt++) {
-            $session = $this->getSession();
-            $url = $this->config['baseUrl'] . $path;
-            if ($query) $url .= '?' . http_build_query($query);
-            $headers = [
-                'Authorization: Bearer ' . $this->getToken(),
-                'api-version: 1.0',
-            ];
-            if ($body !== null) $headers[] = 'Content-Type: application/json';
-            $response = $this->throttled(fn() => $this->rawRequest($method, $url, $headers, $body));
-            if ($response['status'] >= 200 && $response['status'] < 300) return $response['body'];
-            if (($response['status'] === 401 || $response['status'] === 409) && !$renewed) {
-                $renewed = true;
-                $this->session = null;
-                continue;
-            }
-            if (in_array($response['status'], [429,500,503,504], true) && $attempt < 3) {
-                usleep((1000 * 1000 * (2 ** $attempt)));
-                continue;
-            }
+        $url = $this->config['baseUrl'] . $path;
+        if ($query) $url .= '?' . http_build_query($query);
+        $headers = ['Authorization: Bearer ' . $this->getToken(), 'api-version: 1.0'];
+        if ($body !== null) $headers[] = 'Content-Type: application/json';
+        $response = $this->rawRequest($method, $url, $headers, $body);
+        if ($response['status'] < 200 || $response['status'] >= 300) {
             throw $this->mapUpstream($response['status']);
         }
-        throw new OnwayError('Onway no respondió después de varios intentos.', 503);
+        return $response['body'];
     }
 
     private function mapUpstream(int $status): OnwayError

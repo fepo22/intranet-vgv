@@ -119,6 +119,7 @@ export function renderCommitmentDetail(code) {
     <td>${line.noteQty} ${escapeHtml(line.unit)}</td>
     <td>${getRequestableQty(note.id, code)} ${escapeHtml(line.unit)}</td>
     <td>${escapeHtml(line.warehouse || "—")}</td>
+    <td>${escapeHtml(line.deliveryDate || "—")}</td>
   </tr>`);
   const ocRows = oc.map((line) => `<tr>
     <td>${escapeHtml(line.oc)}<small class="cell-subtitle">${escapeHtml(line.issuedOn || "—")}</small></td>
@@ -129,7 +130,7 @@ export function renderCommitmentDetail(code) {
   return `
     <p><strong>${escapeHtml(product)}</strong> · código ${escapeHtml(code)}</p>
     <h3>Notas de Venta asociadas (${notes.length})</h3>
-    ${dataTable(["NV / fecha", "Cliente / RUT", "Vendedor", "Comprometido", "Sin solicitar", "Bodega"], noteRows, "No hay Notas de Venta con este producto.")}
+    ${dataTable(["NV / fecha", "Cliente / RUT", "Vendedor", "Comprometido", "Sin solicitar", "Bodega", "Fecha entrega"], noteRows, "No hay Notas de Venta con este producto.")}
     <h3>Órdenes de compra en tránsito (${oc.length})</h3>
     ${dataTable(["N° OC / emisión", "Proveedor", "Saldo por recibir", "Cliente"], ocRows, "No hay OC en tránsito para este producto.")}
   `;
@@ -266,12 +267,16 @@ export function renderSupplyRequests() {
       const category = row.balance == null ? "Sin inventario" : row.balance >= 0 ? "Cubierto" : row.projected >= 0 ? "Cubierto con OC" : "Déficit";
       const tone = category === "Cubierto" ? "positive" : category === "Sin inventario" || category === "Cubierto con OC" ? "warning" : "danger";
       const label = category === "Déficit" ? `Déficit ${Math.abs(row.projected)}` : category;
+      const deliveryDates = row.deliveryDates?.length
+        ? row.deliveryDates.map((date) => escapeHtml(date)).join("<br>")
+        : "—";
       return `<tr class="row-clickable" data-action="view-commitment" data-id="${escapeHtml(row.code)}" title="Ver notas de venta asociadas" data-search-row data-status="${category}" data-product="${escapeHtml(`${row.product} ${row.code}`.toLowerCase())}" data-nv="${escapeHtml([...row.notes].join(" ").toLowerCase())}">
     <td><span class="table-primary">${escapeHtml(row.product)}</span><small class="cell-subtitle">${escapeHtml(row.code)}</small></td>
     <td>${row.committed} ${escapeHtml(row.unit)}<small class="cell-subtitle">${row.noteCount} NV · sin solicitar: ${row.unrequested}</small></td>
     <td>${row.stockKnown ? `${row.stockTotal} ${escapeHtml(row.unit)}<small class="cell-subtitle">${row.warehouses.map((entry) => `${escapeHtml(entry.warehouse)}: ${entry.qty}`).join(" · ")}</small>` : "—"}</td>
     <td>${row.balance == null ? "—" : `${row.balance} ${escapeHtml(row.unit)}`}</td>
     <td>${row.inTransit ? `${row.inTransit} ${escapeHtml(row.unit)}` : "—"}</td>
+    <td>${deliveryDates}</td>
     <td>${badge(label, tone)}</td>
   </tr>`;
     });
@@ -280,7 +285,7 @@ export function renderSupplyRequests() {
   const commitmentPanel = canView ? `
     <details class="panel panel--accordion" open><summary class="accordion__summary">${sectionHeader("Comprometido por Notas de Venta vs. inventario", stockReady ? `Pendiente de las NV contra el stock bruto de las bodegas (sin descontar reservas). ${deficitCount} producto(s) con déficit. Inventario: ${escapeHtml(stockMeta?.fileModified ? new Date(stockMeta.fileModified).toLocaleString("es-CL") : "—")}${isReportStale(stockMeta) ? " · copia desactualizada" : ""}.` : `Inventario no disponible: ${escapeHtml(state.stock.error || "cargando…")}. Se muestra solo lo comprometido.`)}<span class="accordion__chevron" aria-hidden="true">⌄</span></summary><div class="accordion__body"><div class="accordion__search">${searchBar("Buscar producto o código")}</div>
       ${commitmentFilters(commitmentRows.length)}
-      ${dataTable(["Producto", "Comprometido en NV", "Stock inventario", "Saldo (stock − comprometido)", "En tránsito (OC)", "Estado"], commitmentRows, "No hay Notas de Venta pendientes cargadas.")}
+      ${dataTable(["Producto", "Comprometido en NV", "Stock inventario", "Saldo (stock − comprometido)", "En tránsito (OC)", "Fecha entrega", "Estado"], commitmentRows, "No hay Notas de Venta pendientes cargadas.")}
     </div></details>` : "";
   const ocReady = state.oc.status === "ok";
   const suppliers = canView && ocReady ? groupOcSuppliers(state.oc.lines) : [];

@@ -14,9 +14,15 @@ spl_autoload_register(static function(string $class) use ($root): void {
 use Vgv\Intranet\Auth\IntegrationAuth;
 use Vgv\Intranet\Auth\PasswordVerifier;
 use Vgv\Intranet\Auth\SessionAuth;
+use Vgv\Intranet\Controllers\GpsController;
+use Vgv\Intranet\Services\OnwayError;
+use Vgv\Intranet\Services\OnwayGate;
 use Vgv\Intranet\Services\ReportPayloadValidator;
 use Vgv\Intranet\Services\SalesPendingParser;
 use Vgv\Intranet\Services\OcParser;
+use Vgv\Intranet\Services\BulkUserImportParser;
+use Vgv\Intranet\Services\TollConsolidadoParser;
+use Vgv\Intranet\Services\FuelConsolidadoParser;
 use Vgv\Intranet\Support\ReportFreshness;
 
 $tests = [];
@@ -93,6 +99,121 @@ $test('account update preserves active when omitted', function() use ($root) {
     $controller = file_get_contents($root . '/app/Controllers/UserAdminController.php');
     return str_contains($controller, 'array_key_exists(\'active\', $body)')
         && str_contains($controller, 'No puedes desactivar tu propia cuenta.');
+});
+$test('bulk account parser accepts semicolon CSV headers and rejects missing columns', function() use ($root) {
+    $path = tempnam(sys_get_temp_dir(), 'vgv-users');
+    if ($path === false) return false;
+    try {
+        file_put_contents($path, "\xEF\xBB\xBFnombre;correo;rol\r\nAna Pérez;ana@ejemplo.cl;Comercial\r\n");
+        $accounts = BulkUserImportParser::parseCsv($path);
+        if (count($accounts) !== 1 || $accounts[0]['email'] !== 'ana@ejemplo.cl') return false;
+        try {
+            BulkUserImportParser::parseMatrix([['nombre', 'correo'], ['Ana', 'ana@ejemplo.cl']]);
+            return false;
+        } catch (InvalidArgumentException) {
+            return true;
+        }
+    } finally {
+        unlink($path);
+    }
+});
+$test('bulk account route and temporary password rule are present', function() use ($root) {
+    $routes = file_get_contents($root . '/routes/api.php');
+    $controller = file_get_contents($root . '/app/Controllers/UserAdminController.php');
+    return str_contains($routes, '/api/admin/users/import')
+        && str_contains($controller, 'must_change_password')
+        && str_contains($controller, 'Vgv-')
+        && str_contains($controller, 'Solo Gerencia puede crear cuentas Gerencia');
+});
+$test('toll parser preserves decimal amounts read from Excel', function() {
+    $method = new ReflectionMethod(TollConsolidadoParser::class, 'number');
+    $method->setAccessible(true);
+    return $method->invoke(null, 787.5) === 787.5
+        && $method->invoke(null, '1.436') === 1436.0
+        && $method->invoke(null, '787,5') === 787.5;
+});
+$test('toll parser accepts the corrected Source.Name header', function() use ($root) {
+    $parser = file_get_contents($root . '/app/Services/TollConsolidadoParser.php');
+    return str_contains($parser, 'sourcename')
+        && str_contains($parser, '$normalized = \'autopista\'');
+});
+$test('fuel parser and routes preserve monthly PD totals', function() use ($root) {
+    $parser = file_get_contents($root . '/app/Services/FuelConsolidadoParser.php');
+    $controller = file_get_contents($root . '/app/Controllers/FuelController.php');
+    $routes = file_get_contents($root . '/routes/api.php');
+    $migration = file_get_contents($root . '/database/migrations/010_fuel.sql');
+    return str_contains($parser, 'Enero')
+        && str_contains($controller, 'fuel_current')
+        && str_contains($routes, '/api/combustible')
+        && str_contains($migration, 'fuel_month');
+});
+$test('fuel parser interprets grouped thousands and decimal comma', function() {
+    $method = new ReflectionMethod(FuelConsolidadoParser::class, 'number');
+    $method->setAccessible(true);
+    return $method->invoke(null, '203,972') === 203972.0
+        && $method->invoke(null, '787,5') === 787.5
+        && $method->invoke(null, 203972) === 203972.0;
+});
+$test('GPS pairs Onway readings by plate and preserves zero separately from missing telemetry', function() {
+    $normalize = new ReflectionMethod(GpsController::class, 'normalizeVehicles');
+    $records = $normalize->invoke(new GpsController(), [
+        ['plate' => 'ab-cd-12', 'expand' => [
+            'currentOdometer' => 0,
+            'lastLocation' => ['latitude' => -33.45, 'longitude' => -70.67, 'messageTime' => '2026-10-01T18:00:02.97'],
+        ]],
+        ['plate' => 'XYZ789', 'expand' => [
+            'currentOdometer' => null, 'lastLocation' => ['latitude' => 91, 'longitude' => 0],
+        ]],
+    ]);
+    return $records['ABCD12']['mileage'] === 0.0
+        && $records['ABCD12']['location'] === ['latitude' => -33.45, 'longitude' => -70.67, 'recordedAt' => '2026-10-01T18:00:02Z']
+        && $records['XYZ789']['mileage'] === null && $records['XYZ789']['location'] === null;
+});
+$test('GPS only uses complete Onway pages, with at most 50 entries per request', function() {
+    $controller = new GpsController();
+    $fetch = new ReflectionMethod($controller, 'fetchAll');
+    $queries = [];
+    $result = $fetch->invoke($controller, function (array $query) use (&$queries) {
+        $queries[] = $query;
+        return ['records' => 51, 'content' => array_fill(0, $query['page'] === 0 ? 50 : 1, ['plate' => 'TEST12'])];
+    }, ['automotorExpandEnum' => 'geolocationInfo']);
+    if (count($result['content']) !== 51 || array_column($queries, 'page') !== [0, 1]
+        || array_column($queries, 'pageSize') !== [50, 50]) return false;
+    try {
+        $fetch->invoke($controller, fn() => ['records' => 5, 'content' => []], []);
+        return false;
+    } catch (OnwayError $error) {
+        return str_contains($error->getMessage(), 'incompleta');
+    }
+});
+$test('Onway accepts Retry-After seconds and absolute GMT dates', function() {
+    $retry = new ReflectionMethod(OnwayGate::class, 'retryDeadline');
+    $now = strtotime('2026-10-01T18:00:00Z');
+    return $retry->invoke(null, '5400', $now) === $now + 5400
+        && $retry->invoke(null, 'Thu, 01 Oct 2026 19:30:00 GMT', $now) === $now + 5400
+        && $retry->invoke(null, 'inválido', $now) === $now;
+});
+$test('GPS refresh waits for both the hourly attempt and the shared Onway pause', function() {
+    $due = new ReflectionMethod(GpsController::class, 'refreshDue');
+    $controller = new GpsController();
+    $state = ['now_ms' => 999999, 'next_refresh_at' => 1000, 'blocked_until' => 0];
+    if ($due->invoke($controller, $state)) return false;
+    $state['now_ms'] = 1000000;
+    if (!$due->invoke($controller, $state)) return false;
+    $state['blocked_until'] = 1600;
+    if ($due->invoke($controller, $state)) return false;
+    $state['now_ms'] = 1600000;
+    return $due->invoke($controller, $state);
+});
+$test('commercial account scope requires seller code and has server-side NV filtering', function() use ($root) {
+    $auth = file_get_contents($root . '/app/Controllers/AuthController.php');
+    $users = file_get_contents($root . '/app/Controllers/UserAdminController.php');
+    $staging = file_get_contents($root . '/app/Controllers/StagingController.php');
+    $migration = file_get_contents($root . '/database/migrations/008_commercial_seller_scope.sql');
+    return str_contains($auth, 'sellerCode')
+        && str_contains($users, 'seller_code')
+        && str_contains($staging, 'entry[\'notes\']')
+        && str_contains($migration, 'seller_code');
 });
 $test('legacy role migration does not promote accounts to Gerencia', function() use ($root) {
     $migration = file_get_contents($root . '/database/migrations/004_auth_roles.sql');

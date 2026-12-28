@@ -15,6 +15,7 @@ const iconPaths = {
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5m4-1v5l3 2"/>',
   gps: '<path d="M12 21s7-6.5 7-12a7 7 0 1 0-14 0c0 5.5 7 12 7 12z"/><circle cx="12" cy="9" r="2"/>',
   wrench: '<path d="M14.7 6.3a4 4 0 0 0-5 5L3 18l3 3 6.7-6.7a4 4 0 0 0 5-5l-2.5 2.5-2.4-.6-.6-2.4z"/>',
+  fuel: '<path d="M4 21V5a2 2 0 0 1 2-2h8v18M2 21h14M15 7h2l3 3v8a2 2 0 0 1-4 0v-5l-3-3"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>'
 };
 
@@ -30,9 +31,10 @@ const defaultNavigation = [
     { id: "drivers", label: "Conductores", code: "C", icon: "driver" }
   ] },
   { section: "Control", items: [
+    { id: "control-dashboard", label: "Dashboard de control", code: "DCN", icon: "dashboard" },
     { id: "maintenance", label: "Mantenciones y reparaciones", code: "O", icon: "wrench" },
     { id: "audit", label: "Historial y auditoría", code: "N", icon: "history" },
-    { id: "gps", label: "GPS", code: "EN PROCESO", icon: "gps" }
+    { id: "gps", label: "GPS", code: "GPS", icon: "gps" }
   ] },
   { section: "Comercial", items: [
     { id: "commercial-dashboard", label: "Dashboard Comercial", code: "DC", icon: "dashboard" },
@@ -65,10 +67,10 @@ export function routesForRole(role) {
   if (role === "Gerencia") return new Set(ids);
   if (role === "Comercial") return new Set(["commercial-dashboard", "commercial-requests"]);
   if (role === "Abastecimiento") return new Set(["supply-dashboard", "inventory", "supply-requests"]);
-  if (role === "Logística") return new Set(["dashboard", "planning-inbox", "validation", "assignments", "stops", "guides", "plans", "deliveries", "incidents"]);
+  if (role === "Logística") return new Set(["dashboard", "planning-inbox", "validation", "assignments", "stops", "guides", "plans", "deliveries", "incidents", "control-dashboard", "maintenance"]);
   if (role === "Facturación") return new Set(["guides", "plans"]);
   if (role === "Conductor") return new Set(["driver", "deliveries"]);
-  if (role === "Administrativo") return new Set(["users", "vehicles", "drivers", "maintenance", "audit", "gps"]);
+  if (role === "Administrativo") return new Set(["users", "vehicles", "drivers", "control-dashboard", "maintenance", "audit", "gps"]);
   return new Set();
 }
 

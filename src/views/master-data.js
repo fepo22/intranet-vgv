@@ -9,22 +9,35 @@ export function renderUsers() {
     fullName: user.name,
     email: user.email === "Pendiente" ? "" : user.email,
     role: user.roles?.[0] || "Comercial",
+    sellerCode: user.code,
     active: user.status === "Activo",
   }));
   const rows = accounts.map((user) => `<tr data-search-row data-status="${user.active ? "Activo" : "Inactivo"}">
     <td><span class="table-primary">${escapeHtml(user.fullName || user.full_name || user.username || "Sin nombre")}</span><small class="cell-subtitle">${escapeHtml(user.username || user.email || user.id)}</small></td>
     <td>${escapeHtml(user.email || "—")}</td>
     <td><div class="role-list"><span class="tag">${escapeHtml(user.role)}</span></div></td>
+    <td>${user.role === "Comercial" ? escapeHtml(String(user.sellerCode ?? user.seller_code ?? "—")) : '<span class="muted">—</span>'}</td>
     <td>${badge(user.active ? "Activo" : "Inactivo")}</td>
     <td><div class="table-actions"><button class="button button--small button--secondary" data-action="edit-user" data-id="${escapeHtml(String(user.id))}">Editar</button><button class="button button--small button--secondary" data-action="reset-user-password" data-id="${escapeHtml(String(user.id))}">Restablecer</button>${user.active && ["Gerencia", "Administrativo"].includes(activeRole) ? `<button class="button button--small button--secondary" data-action="deactivate-user" data-id="${escapeHtml(String(user.id))}">Dar de baja</button>` : ""}</div></td>
   </tr>`);
   return `
-    ${pageHeading("Módulo A · Gestión", "Usuarios, roles y permisos", "Cuentas reales autenticadas por correo electrónico.", ["Gerencia", "Administrativo"].includes(activeRole) ? `<button type="button" class="button button--primary" data-action="new-user">Nueva cuenta</button>` : "")}
+    ${pageHeading("Módulo A · Gestión", "Usuarios, roles y permisos", "Cuentas reales autenticadas por correo electrónico.", ["Gerencia", "Administrativo"].includes(activeRole) ? `<div class="table-actions"><button type="button" class="button button--secondary" data-action="bulk-import-users">Cargar CSV</button><button type="button" class="button button--primary" data-action="new-user">Nueva cuenta</button></div>` : "")}
     <div class="notice notice--info"><span class="notice__symbol">i</span><div><strong>Gestión de usuarios</strong><p>El acceso se determina por el rol guardado en la cuenta autenticada.</p></div></div>
     <section class="panel">
       ${sectionHeader("Cuentas registradas", "Altas, bajas, edición y restablecimiento de contraseñas.", searchBar("Buscar usuario, correo o rol"))}
-      ${dataTable(["Usuario", "Correo", "Rol", "Estado", "Acciones"], rows, "No hay usuarios.")}
+      ${dataTable(["Usuario", "Correo", "Rol", "Cód. vendedor", "Estado", "Acciones"], rows, "No hay usuarios.")}
     </section>
+  `;
+}
+
+export function renderBulkUserImportForm() {
+  return `
+    <form class="stack-form" data-form="bulk-import-users">
+      <div class="notice notice--info"><span class="notice__symbol">i</span><div><strong>Plantilla CSV</strong><p>Usa encabezados: <b>nombre,correo,rol,codigo_vendedor</b>. El código de vendedor es obligatorio para perfiles Comerciales. Separadores compatibles: coma, punto y coma o tabulación.</p></div></div>
+      <label class="field field--full"><span>Archivo CSV</span><input name="file" type="file" accept=".csv,text/csv" required></label>
+      <p class="form-note">Máximo 500 cuentas por carga y 5 MB. Se genera una contraseña temporal por cuenta y se exige cambiarla al iniciar.</p>
+      <div class="modal-actions"><button type="button" class="button button--secondary" data-action="download-user-template">Descargar plantilla</button><button type="button" class="button button--secondary" data-action="close-modal">Cancelar</button><button type="submit" class="button button--primary">Crear cuentas</button></div>
+    </form>
   `;
 }
 
@@ -35,7 +48,8 @@ export function renderUserForm(user = null) {
       <div class="form-grid">
         <label class="field field--full"><span>Nombre completo</span><input name="fullName" value="${escapeHtml(user?.fullName || user?.full_name || "")}" maxlength="120" required></label>
         <label class="field field--full"><span>Correo electrónico / usuario</span><input name="email" type="email" value="${escapeHtml(user?.email || "")}" maxlength="255" required></label>
-        <label class="field"><span>Rol</span><select name="role" required>${roles.map((role) => `<option value="${role}" ${role === user?.role ? "selected" : ""}>${role}</option>`).join("")}</select></label>
+        <label class="field"><span>Rol</span><select name="role" required>${roles.map((role) => `<option value="${role}" ${role === (user?.role || "Comercial") ? "selected" : ""}>${role}</option>`).join("")}</select></label>
+        <label class="field" data-seller-code-field><span>Código de vendedor (solo Comercial)</span><input name="sellerCode" type="number" min="1" step="1" value="${escapeHtml(String(user?.sellerCode ?? user?.seller_code ?? ""))}" placeholder="Ej: 25"></label>
         ${user ? `<label class="field"><span>Estado</span><select name="active"><option value="true" ${user.active ? "selected" : ""}>Activo</option><option value="false" ${!user.active ? "selected" : ""}>Inactivo</option></select></label>` : ""}
         ${user ? "" : `<label class="field field--full"><span>Contraseña inicial</span><input name="password" type="password" minlength="12" autocomplete="new-password" required></label>`}
       </div>

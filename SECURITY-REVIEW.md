@@ -44,3 +44,60 @@ Acción recomendada:
 - PHP: 47 pruebas aprobadas en `api/tests/run.php`.
 - Frontend: módulos JavaScript validados con `node --check`.
 - No se modificó el servidor legado ni se realizó despliegue backend.
+
+## Revisión adicional - 2026-12-23
+
+### Resultado
+
+No se encontraron vulnerabilidades explotables en el módulo revisado de login, sesiones y autorización por rol. El resultado confirma controles existentes, pero algunas pruebas reales siguen pendientes porque MySQL no está disponible en el entorno local actual.
+
+### Tabla de hallazgos
+
+| # | Severidad | Archivo | Líneas | Vulnerabilidad | Estado |
+|---|-----------|---------|--------|----------------|--------|
+| 1 | - | - | - | No se encontraron vulnerabilidades críticas, altas o medias en el alcance revisado | Sin hallazgos |
+
+### Controles revisados
+
+- Contraseñas almacenadas con hash seguro y comparación de longitud fija.
+- Tokens de sesión y CSRF generados con entropía criptográfica.
+- Sesiones almacenadas como hash SHA-256 del token presentado por el navegador.
+- Cookies de sesión `HttpOnly`, `Secure` configurable y `SameSite=Lax`.
+- Validación CSRF en rutas mutables.
+- Bloqueo de rutas normales mientras exista una contraseña temporal pendiente.
+- Restricción de rutas y operaciones por rol.
+- Alta y baja de cuentas protegidas por autorización.
+- CORS limitado a los orígenes configurados.
+
+### Pruebas ejecutadas
+
+| Prueba | Resultado |
+|--------|-----------|
+| Suite PHP | 50 pruebas aprobadas, 0 fallidas |
+| Sintaxis PHP | Sin errores |
+| Sintaxis JavaScript | Sin errores |
+| Preflight CORS `OPTIONS /api/auth/login` | HTTP 204 |
+| Login con credenciales de prueba | Bloqueado por ausencia de MySQL local; respondió error interno por la conexión rechazada |
+| Sesión real con cuenta existente | Pendiente de MySQL local o staging |
+
+### Puntos a seguir
+
+1. Configurar `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` y `DB_PASSWORD` en el entorno local o de staging.
+2. Ejecutar `php api/database/migrate.php` y crear una cuenta de pruebas con `php api/database/create-admin.php`.
+3. Probar login correcto y registrar que el navegador recibe cookie de sesión y token CSRF.
+4. Probar login incorrecto cinco veces y confirmar HTTP 429 a partir del quinto intento.
+5. Confirmar que `/api/auth/session` devuelve sesión válida, expira correctamente y rechaza cookies modificadas.
+6. Confirmar que logout elimina la sesión y obliga a iniciar sesión nuevamente.
+7. Confirmar CSRF: operaciones mutables sin `X-CSRF-Token` deben responder 403.
+8. Confirmar autorización por rol: `Comercial` no debe acceder a rutas de `Abastecimiento` ni administración.
+9. Confirmar que una cuenta con `must_change_password = 1` solo puede usar sesión, logout y cambio de contraseña.
+10. Forzar una cookie de sesión inválida, una cookie CSRF inválida y una expiración vencida.
+11. Verificar en producción `APP_COOKIE_SECURE=true`, HTTPS activo y `CORS_ALLOWED_ORIGINS` limitado a dominios reales.
+12. Revisar el servidor Node legado antes de cualquier despliegue; mantenerlo fuera de producción hasta retirar o endurecer sus rutas.
+
+### Riesgos pendientes de validación
+
+- El bloqueador por intentos de login está basado en IP y puede verse afectado por proxies o NAT compartidos.
+- El endpoint de solicitud de restablecimiento no usa login ni CSRF, como corresponde a un flujo público, pero requiere pruebas de abuso y limitación adicional.
+- Las cookies CSRF son legibles por JavaScript por diseño; CSRF sigue dependiendo de que el valor coincida con la cabecera y el hash almacenado.
+- No fue posible validar MySQL, sesiones persistidas ni credenciales reales sin infraestructura local o staging disponible.

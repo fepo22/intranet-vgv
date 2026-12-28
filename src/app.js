@@ -1,8 +1,8 @@
-import { getState, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setAdminUsers, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp } from "./data/store.js";
+import { getState, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setActiveSellerCode, setAdminUsers, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, setTollRecords, setFuelRecords, setVehicleGpsOdometers, setVehicleGpsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp, importTollRecords } from "./data/store.js";
 import { renderShell, routesForRole, toggleNavGroup, moveNavItem, resetNavOrder } from "./components/layout.js";
 import { escapeHtml } from "./components/ui.js";
 import { renderDashboard, renderCommercialDashboard, renderSupplyDashboard, renderAgingDetail, agingTitle, agingCsv } from "./views/dashboard.js";
-import { renderDrivers, renderUsers, renderVehicles, renderUserForm, renderResetUserPasswordForm, renderChangePasswordForm } from "./views/master-data.js";
+import { renderBulkUserImportForm, renderDrivers, renderUsers, renderVehicles, renderUserForm, renderResetUserPasswordForm, renderChangePasswordForm } from "./views/master-data.js";
 import { renderFollowUpForm, renderQuotationDetail, renderRequestDetail, renderRequestForm, renderRequests, renderSalesNoteDetail, requestLineRow } from "./views/requests.js";
 import { renderAssignmentForm, renderAssignments, renderPickupForm, renderRequestPrint, renderStopForm, renderStops, renderValidation, renderValidationForm } from "./views/logistics.js";
 import { guideRequestOption, renderGuideDetail, renderGuideForm, renderGuides, renderPlanDetail, renderPlanForm, renderPlans, renderReopenGuideForm } from "./views/plans-guides.js";
@@ -14,15 +14,19 @@ import { renderGps } from "./views/gps.js";
 import { renderPurchaseOrderDetail, renderCommitmentDetail, renderOcDetail, renderSupplierDetail, renderSupplyRequests, renderSupplyForm, supplyLineRow } from "./views/procurement.js";
 import { renderPlanningInbox } from "./views/planning-inbox.js";
 import { MAINTENANCE_EDIT_ROLES, renderMaintenance, renderMaintenanceDetail, renderMaintenanceForm } from "./views/maintenance.js";
+import { renderControlDashboard, renderFuelImportForm, renderTollImportForm } from "./views/control-dashboard.js";
 import { renderInventory } from "./views/inventory.js";
 import { apiUrl, setCsrfToken, csrfToken } from "./api-config.js";
 
 let inventoryFilters = { query: "", warehouse: "", page: 1 };
 const isPreview = new URLSearchParams(window.location.search).get("preview") === "1"
-  || window.location.hostname.endsWith("github.io");
+  || window.location.hostname.endsWith("github.io")
+  || window.location.hostname === "localhost"
+  || window.location.hostname === "127.0.0.1";
 
 const routeViews = {
   dashboard: renderDashboard,
+  "control-dashboard": renderControlDashboard,
   users: renderUsers,
   vehicles: renderVehicles,
   drivers: renderDrivers,
@@ -330,6 +334,19 @@ function filterPanelRows(panel) {
     const matchesNv = !nv || (row.dataset.nv || "").includes(nv);
     const matchesProduct = !product || (row.dataset.product || "").includes(product);
     row.hidden = !matchesText || !matchesStatus || !matchesRequestFilter || !matchesParty || !matchesDate || !matchesRange || !matchesSeller || !matchesNv || !matchesProduct;
+    if (row.classList.contains("sales-note-row")) {
+      const detail = row.nextElementSibling?.matches("[data-detail-for]")
+        ? row.nextElementSibling
+        : [...row.parentElement.querySelectorAll("[data-detail-for]")]
+          .find((candidate) => candidate.dataset.detailFor === row.dataset.id);
+      if (detail) detail.hidden = row.hidden || row.getAttribute("aria-expanded") !== "true";
+    }
+    if (row.classList.contains("seller-note-row")) {
+      const detail = row.nextElementSibling?.matches(".seller-note-detail")
+        ? row.nextElementSibling
+        : null;
+      if (detail) detail.hidden = row.hidden || row.getAttribute("aria-expanded") !== "true";
+    }
     if (!row.hidden) visible += 1;
   });
   const counter = panel.querySelector("[data-visible-count]");
@@ -371,6 +388,28 @@ function selectedFileName(form, fieldName = "evidence") {
   return form.querySelector(`input[name="${fieldName}"]`)?.files?.[0]?.name || "";
 }
 
+function parseTollCsv(text) {
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (!lines.length) throw new Error("El archivo CSV está vacío.");
+  const delimiter = lines[0].includes(";") ? ";" : ",";
+  const parseLine = (line) => line.split(delimiter).map((value) => value.trim().replace(/^"|"$/g, ""));
+  const headers = parseLine(lines[0]).map((value) => value.toLowerCase());
+  const required = ["fecha", "patente", "costo", "kilometraje"];
+  const missing = required.filter((name) => !headers.includes(name));
+  if (missing.length) throw new Error(`Faltan columnas: ${missing.join(", ")}`);
+  const index = (name) => headers.indexOf(name);
+  return lines.slice(1).map((line) => {
+    const values = parseLine(line);
+    return {
+      date: values[index("fecha")] || "",
+      plate: values[index("patente")] || "",
+      cost: values[index("costo")] || "",
+      mileage: values[index("kilometraje")] || "",
+      plaza: index("plaza") >= 0 ? values[index("plaza")] || "" : "",
+    };
+  }).filter((row) => row.date || row.plate || row.cost || row.mileage);
+}
+
 async function handleSubmit(event) {
   const form = event.target.closest("form[data-form]");
   if (!form) return;
@@ -379,6 +418,44 @@ async function handleSubmit(event) {
   const activeRole = getState().activeRole;
   try {
     switch (form.dataset.form) {
+      case "toll-import": {
+        requireRole(["Administrativo", "Logística", "Gerencia"]);
+        const file = form.querySelector('input[name="tollsFile"]')?.files?.[0];
+        if (!file) throw new Error("Selecciona el archivo consolidado.");
+        if (!/\.(xls|xlsx)$/i.test(file.name)) throw new Error("El consolidado debe ser XLS o XLSX.");
+        const upload = new FormData();
+        upload.append("file", file);
+        const response = await apiFetch("/api/autopistas/archivo", {
+          method: "POST",
+          body: upload,
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "No se pudo importar el consolidado.");
+        setTollRecords(payload.rows, payload.meta);
+        closeModal();
+        renderApp();
+        showToast(`${payload.meta?.row_count || payload.rows.length} registro(s) de autopistas importado(s).`);
+        return;
+      }
+      case "fuel-import": {
+        requireRole(["Administrativo", "Logística", "Gerencia"]);
+        const file = form.querySelector('input[name="fuelFile"]')?.files?.[0];
+        if (!file) throw new Error("Selecciona el archivo de combustible.");
+        if (!/\.(xls|xlsx)$/i.test(file.name)) throw new Error("El consolidado debe ser XLS o XLSX.");
+        const upload = new FormData();
+        upload.append("file", file);
+        const response = await apiFetch("/api/combustible/archivo", {
+          method: "POST",
+          body: upload,
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "No se pudo importar el combustible.");
+        setFuelRecords(payload.rows, payload.meta);
+        closeModal();
+        renderApp();
+        showToast(`${payload.meta?.row_count || payload.rows.length} registro(s) de combustible importado(s).`);
+        return;
+      }
       case "forgot-password": {
         const response = await fetch(apiUrl("/api/auth/forgot-password"), {
           method: "POST",
@@ -416,6 +493,7 @@ async function handleSubmit(event) {
             email: data.get("email"),
             role: data.get("role"),
             password: data.get("password"),
+            sellerCode: data.get("sellerCode") ? Number(data.get("sellerCode")) : null,
           }),
         });
         const payload = await response.json().catch(() => ({}));
@@ -423,6 +501,40 @@ async function handleSubmit(event) {
         closeModal();
         await loadUsers();
         showToast("Cuenta creada.");
+        return;
+      }
+      case "bulk-import-users": {
+        requireRole(["Gerencia", "Administrativo"]);
+        const file = form.querySelector('input[name="file"]')?.files?.[0];
+        if (!file) throw new Error("Selecciona el archivo CSV.");
+        if (!/\.csv$/i.test(file.name)) throw new Error("El archivo debe tener extensión CSV.");
+        if (file.size > 5 * 1024 * 1024) throw new Error("El archivo supera el límite de 5 MB.");
+        const upload = new FormData();
+        upload.append("file", file);
+        const response = await apiFetch("/api/admin/users/import", {
+          method: "POST",
+          body: upload,
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          if (Array.isArray(payload.errors) && payload.errors.length) {
+            const errors = payload.errors.map((error) =>
+              `<li>Línea ${escapeHtml(error.line)} · ${escapeHtml(error.email || "Sin correo")}: ${escapeHtml(error.error)}</li>`
+            ).join("");
+            throw new Error(`No se creó ninguna cuenta.<ul>${errors}</ul>`);
+          }
+          throw new Error(payload.error || payload.message || "No se pudo cargar el archivo.");
+        }
+        closeModal();
+        await loadUsers();
+        const rows = (payload.accounts || []).map((account) =>
+          `<tr><td>${escapeHtml(account.fullName)}</td><td>${escapeHtml(account.email)}</td><td>${escapeHtml(account.role)}</td><td><code>${escapeHtml(account.temporaryPassword)}</code></td></tr>`
+        ).join("");
+        openModal("Cuentas creadas", `
+          <div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>Contraseñas temporales</strong><p>Entrega estas contraseñas por un canal seguro. Cada usuario deberá cambiarla al iniciar.</p></div></div>
+          ${rows ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Usuario</th><th>Correo</th><th>Rol</th><th>Contraseña temporal</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="muted">No se creó ninguna cuenta.</p>'}
+        `, `${payload.created} cuenta(s) creada(s)`);
+        showToast(payload.message || "Cuentas creadas.");
         return;
       }
       case "edit-user": {
@@ -436,6 +548,7 @@ async function handleSubmit(event) {
             email: data.get("email"),
             role: data.get("role"),
             active: data.get("active") === "true",
+            sellerCode: data.get("sellerCode") ? Number(data.get("sellerCode")) : null,
           }),
         });
         const payload = await response.json().catch(() => ({}));
@@ -689,6 +802,27 @@ function handleAction(button, event) {
       requireRole(["Gerencia", "Administrativo"]);
       openModal("Nueva cuenta", renderUserForm(), "El usuario iniciará con el correo como usuario.");
       break;
+    case "bulk-import-users":
+      requireRole(["Gerencia", "Administrativo"]);
+      openModal("Crear cuentas desde CSV", renderBulkUserImportForm(), "Carga masiva con contraseñas temporales");
+      break;
+    case "download-user-template": {
+      fetch("./src/data/plantilla-usuarios.csv", { cache: "no-store" })
+        .then(async (response) => {
+          if (!response.ok) throw new Error("No se pudo descargar la plantilla.");
+          const blob = await response.blob();
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = "plantilla-usuarios.csv";
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          URL.revokeObjectURL(url);
+        })
+        .catch((error) => showToast(error.message));
+      break;
+    }
     case "edit-user": {
       requireRole(["Gerencia", "Administrativo"]);
       const user = getState().adminUsers.find((item) => String(item.id) === String(id));
@@ -792,6 +926,30 @@ function handleAction(button, event) {
     case "view-sales-note":
       showDetailModal("Detalle de Nota de Venta", renderSalesNoteDetail, id);
       break;
+    case "toggle-sales-note-details": {
+      const row = button.closest(".sales-note-row");
+      const detail = row?.nextElementSibling?.matches("[data-detail-for]")
+        ? row.nextElementSibling
+        : null;
+      if (!row || !detail) break;
+      const expanded = row.getAttribute("aria-expanded") === "true";
+      row.setAttribute("aria-expanded", String(!expanded));
+      detail.hidden = expanded;
+      row.classList.toggle("is-expanded", !expanded);
+      break;
+    }
+    case "toggle-seller-notes": {
+      const row = button.closest(".seller-note-row");
+      const detail = row?.nextElementSibling?.matches(".seller-note-detail")
+        ? row.nextElementSibling
+        : null;
+      if (!row || !detail) break;
+      const expanded = row.getAttribute("aria-expanded") === "true";
+      row.setAttribute("aria-expanded", String(!expanded));
+      detail.hidden = expanded;
+      row.classList.toggle("is-expanded", !expanded);
+      break;
+    }
     case "reset-nav-order":
       resetNavOrder();
       renderApp();
@@ -907,6 +1065,18 @@ function handleAction(button, event) {
     case "new-maintenance":
       requireRole(MAINTENANCE_EDIT_ROLES);
       openModal("Registrar mantención o reparación", renderMaintenanceForm(id), "Registro operativo");
+      break;
+    case "import-tolls":
+      requireRole(["Administrativo", "Logística", "Gerencia"]);
+      openModal("Cargar consolidado de autopistas", renderTollImportForm(), "Detalle por patente y mes · resumen anual");
+      break;
+    case "import-fuel":
+      requireRole(["Administrativo", "Logística", "Gerencia"]);
+      openModal("Cargar gasto de combustible", renderFuelImportForm(), "Consumo PD por patente y mes");
+      break;
+    case "refresh-gps-odometers":
+      requireRole(["Gerencia", "Logística", "Administrativo"]);
+      loadGpsOdometers(true);
       break;
     default:
       break;
@@ -1065,7 +1235,11 @@ function sortTableByColumn(th) {
   th.dataset.sortDir = direction;
   th.setAttribute("aria-sort", direction === "asc" ? "ascending" : "descending");
   const tbody = table.tBodies[0];
-  const rows = [...tbody.rows].map((row) => {
+  const mainRows = [...tbody.rows].filter((row) =>
+    !row.classList.contains("sales-note-detail")
+    && !row.classList.contains("seller-note-detail")
+  );
+  const rows = mainRows.map((row) => {
     const text = (row.cells[index]?.textContent || "").trim();
     return { row, text, date: sortDateKey(text) };
   });
@@ -1073,7 +1247,17 @@ function sortTableByColumn(th) {
     const result = a.date !== null && b.date !== null ? a.date - b.date : sortCollator.compare(a.text, b.text);
     return direction === "asc" ? result : -result;
   });
-  rows.forEach(({ row }) => tbody.appendChild(row));
+  rows.forEach(({ row }) => {
+    tbody.appendChild(row);
+    if (row.classList.contains("sales-note-row") && row.nextElementSibling?.classList.contains("sales-note-detail")) {
+      tbody.appendChild(row.nextElementSibling);
+    } else if (row.classList.contains("sales-note-row")) {
+      const detail = [...tbody.rows].find((candidate) => candidate.dataset.detailFor === row.dataset.id);
+      if (detail) tbody.appendChild(detail);
+    } else if (row.classList.contains("seller-note-row") && row.nextElementSibling?.classList.contains("seller-note-detail")) {
+      tbody.appendChild(row.nextElementSibling);
+    }
+  });
 }
 
 document.addEventListener("click", (event) => {
@@ -1092,6 +1276,7 @@ window.addEventListener("hashchange", renderApp);
 window.addEventListener("hashchange", () => {
   if (currentRoute() === "audit" && adminSession && !isPreview) loadImports();
   if (currentRoute() === "users" && adminSession && !isPreview) loadUsers();
+  if (!loggingOut && !restoring) loadGpsOdometers();
 });
 
 async function loadSalesNotes(url = "/api/notas-pendientes", options = {}, successMessage = "") {
@@ -1194,6 +1379,63 @@ async function loadOc(refresh = false) {
   renderApp();
 }
 
+let tollsLoading = false;
+async function loadTolls() {
+  if (tollsLoading || !adminSession) return;
+  tollsLoading = true;
+  try {
+    const response = await apiFetch("/api/autopistas");
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "No se pudo leer el consolidado de autopistas.");
+    setTollRecords(payload.rows, payload.meta);
+  } catch (error) {
+    if (!isPreview) showToast(error.message === "Failed to fetch" ? "No hay conexión con el servidor." : error.message);
+  } finally {
+    tollsLoading = false;
+  }
+  if (currentRoute() === "control-dashboard" && !document.getElementById("modal-root")?.hasChildNodes()) renderApp();
+}
+
+let fuelLoading = false;
+async function loadFuel() {
+  if (fuelLoading || !adminSession) return;
+  fuelLoading = true;
+  try {
+    const response = await apiFetch("/api/combustible");
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "No se pudo leer el combustible.");
+    setFuelRecords(payload.rows, payload.meta);
+  } catch (error) {
+    if (!isPreview) showToast(error.message === "Failed to fetch" ? "No hay conexión con el servidor." : error.message);
+  } finally {
+    fuelLoading = false;
+  }
+  if (currentRoute() === "control-dashboard" && !document.getElementById("modal-root")?.hasChildNodes()) renderApp();
+}
+
+let gpsOdometersLoading = false;
+const gpsTelemetryRoutes = ["gps", "control-dashboard"];
+async function loadGpsOdometers(manual = false) {
+  if (gpsOdometersLoading || !adminSession || isPreview) return;
+  const route = currentRoute();
+  if (!gpsTelemetryRoutes.includes(route) || !routesForRole(getState().activeRole).has(route)) return;
+  const session = adminSession;
+  gpsOdometersLoading = true;
+  try {
+    const response = await apiFetch("/api/gps/odometros", manual ? { method: "POST", body: "{}" } : {});
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !Array.isArray(payload.records)) throw new Error(payload.error || "No se pudo consultar la telemetría.");
+    if (adminSession === session) setVehicleGpsOdometers(payload.records, payload.queriedAt, payload);
+  } catch (error) {
+    if (adminSession === session) setVehicleGpsError(error.message === "Failed to fetch" ? "No hay conexión con el servidor." : error.message);
+  } finally {
+    gpsOdometersLoading = false;
+  }
+  if (gpsTelemetryRoutes.includes(currentRoute()) && !document.getElementById("modal-root")?.hasChildNodes()) {
+    renderApp();
+  }
+}
+
 let stockLoading = false;
 let importsLoading = false;
 async function loadImports() {
@@ -1231,6 +1473,9 @@ async function loadStock(refresh = false, background = false) {
 window.setInterval(() => {
   if (!isPreview && adminSession && !loggingOut && !restoring) loadStock(false, true);
 }, 60 * 1000);
+window.setInterval(() => {
+  if (!isPreview && adminSession && !loggingOut && !restoring) loadGpsOdometers(false);
+}, 60 * 60 * 1000);
 
 // Persistencia: el servidor guarda el estado operativo en MySQL.
 let saveTimer = null;
@@ -1257,6 +1502,7 @@ async function restoreAdminApp(admin, expiresInSeconds) {
   if (!admin || typeof admin.username !== "string" || !Number.isInteger(sessionLifetime) || sessionLifetime <= 0) {
     throw new Error("El servidor no devolvió una cuenta administradora válida.");
   }
+  setVehicleGpsOdometers([], null);
   adminSession = admin;
   if (admin.mustChangePassword) {
     restoring = false;
@@ -1270,6 +1516,7 @@ async function restoreAdminApp(admin, expiresInSeconds) {
     sessionLifetime * 1000
   );
   setActiveUserName(admin.fullName || admin.username);
+  setActiveSellerCode(admin.role === "Comercial" && Number.isInteger(admin.sellerCode) ? admin.sellerCode : null);
   if (typeof admin.role === "string" && [
     "Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo",
   ].includes(admin.role)) {
@@ -1299,16 +1546,62 @@ async function restoreAdminApp(admin, expiresInSeconds) {
   loadStock();
   loadOc();
   loadImports();
+  loadTolls();
+  loadFuel();
+  loadGpsOdometers();
   if (currentRoute() === "users") loadUsers();
 }
 
 async function initializeAdminApp() {
   if (isPreview) {
-    adminSession = { username: "Vista previa", preview: true };
+    const previewParams = new URLSearchParams(window.location.search);
+    const previewRole = previewParams.get("role");
+    const previewUser = previewParams.get("user");
+    const allowedPreviewRoles = ["Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo"];
+    adminSession = { username: previewUser || "Vista previa", preview: true };
     setActiveUserName(adminSession.username);
+    if (allowedPreviewRoles.includes(previewRole)) setActiveRole(previewRole);
+    const previewSellerCode = Number(previewParams.get("sellerCode"));
+    setActiveSellerCode(previewRole === "Comercial" && Number.isInteger(previewSellerCode) ? previewSellerCode : null);
+    if (previewRole === "Comercial" && !window.location.hash) {
+      window.history.replaceState(null, "", "#/commercial-requests");
+    } else if (!window.location.hash && previewParams.get("control") === "1") {
+      window.history.replaceState(null, "", "#/control-dashboard");
+    }
     setImportsError("Vista previa: el historial de importaciones solo está disponible con sesión en el servidor.");
     restoring = false;
     toastMessage = "Modo vista previa: los cambios son temporales y no se guardan.";
+    try {
+      const simulationResponse = await fetch("./src/data/simulated-data.json", { cache: "no-store" });
+      if (simulationResponse.ok) {
+        const simulation = await simulationResponse.json();
+        setSalesNotes(simulation.notes || [], simulation.meta || null);
+        setStock(simulation.stock || {}, simulation.meta || null);
+        setOc(simulation.oc || [], simulation.meta || null);
+        toastMessage = "Simulación local cargada desde los archivos Compudata adjuntos.";
+      }
+      const tollSimulationResponse = await fetch("./src/data/simulated-tolls.json", { cache: "no-store" });
+      if (tollSimulationResponse.ok) {
+        const tollSimulation = await tollSimulationResponse.json();
+        setTollRecords(tollSimulation.rows || [], tollSimulation.meta || null);
+        setMaintenancePeriod("all");
+        toastMessage = "Simulación local cargada: notas, inventario, OC y peajes.";
+      }
+      const gpsOdometerSimulationResponse = await fetch("./src/data/simulated-gps-odometers.json", { cache: "no-store" });
+      if (gpsOdometerSimulationResponse.ok) {
+        const gpsOdometers = await gpsOdometerSimulationResponse.json();
+        setVehicleGpsOdometers(gpsOdometers.records || [], gpsOdometers.queriedAt, { simulated: true });
+      }
+      const fuelSimulationResponse = await fetch("./src/data/simulated-fuel.json", { cache: "no-store" });
+      if (fuelSimulationResponse.ok) {
+        const fuelSimulation = await fuelSimulationResponse.json();
+        setFuelRecords(fuelSimulation.rows || [], fuelSimulation.meta || null);
+      }
+    } catch (error) {
+      setSalesSourceError("No se pudo cargar la simulación local.");
+      setStockError("No se pudo cargar la simulación local.");
+      setOcError("No se pudo cargar la simulación local.");
+    }
     renderApp();
     return;
   }

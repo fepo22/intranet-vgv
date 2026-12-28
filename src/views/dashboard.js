@@ -1,4 +1,4 @@
-import { getState, canPlanRequest, getCommitmentVsStock, getNoteFollowUp } from "../data/store.js";
+import { getState, canPlanRequest, getCommitmentVsStock, getNoteFollowUp, getCommercialSalesNotes, getCommercialRequests } from "../data/store.js";
 import { isReportStale } from "../data/report-freshness.js";
 import { badge, button, dataTable, metricCard, pageHeading, sectionHeader } from "../components/ui.js";
 import { icon } from "../components/layout.js";
@@ -188,6 +188,52 @@ function managementSummary(state) {
     <td>${badge(`Faltan ${qty(Math.abs(row.projected))}`, "danger")}</td>
   </tr>`);
 
+  const sellerDetails = new Map();
+  for (const note of notes) {
+    const seller = note.seller || "Sin vendedor";
+    const entry = sellerDetails.get(seller) || { seller, notes: [], lines: 0, amount: 0, clients: new Set(), oldest: 0 };
+    const issued = note.issueDate ? new Date(`${note.issueDate}T00:00:00`) : null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = issued && !Number.isNaN(issued.getTime())
+      ? Math.max(0, Math.floor((today - issued) / DAY_MS))
+      : 0;
+    const amount = (note.lines || []).reduce((sum, line) => sum + (Number(line.pendingAmount) || 0), 0);
+    entry.notes.push({
+      id: note.id,
+      client: note.client || "Sin cliente",
+      date: note.issueDate || note.date || "",
+      lines: note.lines?.length || 0,
+      amount,
+    });
+    entry.lines += note.lines?.length || 0;
+    entry.amount += amount;
+    entry.clients.add(note.clientRut || note.client || "Sin cliente");
+    entry.oldest = Math.max(entry.oldest, days);
+    sellerDetails.set(seller, entry);
+  }
+  const sellerDetailRows = [...sellerDetails.values()]
+    .sort((a, b) => b.amount - a.amount)
+    .map((entry, index) => {
+      const nvDetailRows = entry.notes.map((note) => `<tr>
+        <td><span class="table-primary">${escapeHtml(note.id)}</span></td>
+        <td>${escapeHtml(note.client)}</td>
+        <td>${note.lines}</td>
+        <td>${clp(note.amount)}</td>
+        <td>${note.date ? escapeHtml(formatDate(note.date)) : "Sin fecha"}</td>
+      </tr>`).join("");
+      return `<tr class="row-clickable seller-note-row" data-action="toggle-seller-notes" data-id="${index}" aria-expanded="false" data-search-row>
+        <td><span class="sales-note-toggle" aria-hidden="true">›</span><span class="table-primary">${escapeHtml(entry.seller)}</span></td>
+        <td>${entry.notes.length}</td>
+        <td>${entry.clients.size}</td>
+        <td>${entry.lines}</td>
+        <td>${clp(entry.amount)}</td>
+        <td>${entry.oldest ? `${entry.oldest} días` : "Sin fecha"}</td>
+      </tr><tr class="seller-note-detail" data-detail-for="${index}" hidden>
+        <td colspan="6"><div class="seller-note-detail__content"><div class="sales-note-detail__header"><strong>Notas de venta pendientes</strong><span>${entry.notes.length} NV</span></div><div class="table-wrap"><table class="data-table sales-note-lines"><thead><tr><th>NV</th><th>Cliente</th><th>Líneas</th><th>Monto pendiente</th><th>Emisión</th></tr></thead><tbody>${nvDetailRows}</tbody></table></div></div></td>
+      </tr>`;
+    });
+
   return `
     <section class="panel">
       ${sectionHeader("Resumen gerencial · Compudata", "Cruce de NV pendientes, inventario por bodega y OC en tránsito importados desde Compudata.", `<button class="text-action" data-route="supply-requests">Ir a Abastecimiento <span>→</span></button>`)}
@@ -223,6 +269,10 @@ function managementSummary(state) {
         </section>
       </div>
       <section class="panel panel--table">
+        ${sectionHeader("Detalle de NV pendientes por vendedor", "Todas las notas pendientes agrupadas por responsable comercial.", `<button class="text-action" data-route="commercial-requests">Ver solicitudes <span>→</span></button>`)}
+        ${dataTable(["Vendedor", "NV pendientes", "Clientes", "Líneas", "Monto pendiente", "Más antigua"], sellerDetailRows, salesReady ? "No hay NV pendientes." : "NV no disponibles.")}
+      </section>
+      <section class="panel panel--table">
         ${sectionHeader("Productos críticos", "Mayor déficit tras sumar stock y OC en tránsito. Haz clic para ver las NV.", `<button class="text-action" data-route="supply-requests">Ver cobertura <span>→</span></button>`)}
         ${dataTable(["Producto", "Comprometido en NV", "Stock", "En tránsito (OC)", "Déficit"], deficitRows, stockReady ? "No hay productos en déficit." : "Inventario no disponible.")}
       </section>
@@ -239,8 +289,8 @@ export function renderCommercialDashboard() {
 }
 
 function commercialSummary(state) {
-  const { salesNotes, requests } = state;
-  const commercialRequests = requests.filter((item) => (item.type || "Comercial") === "Comercial");
+  const salesNotes = getCommercialSalesNotes();
+  const commercialRequests = getCommercialRequests();
   const money = (value) => new Intl.NumberFormat("es-CL", { style: "currency", currency: "CLP", maximumFractionDigits: 0 }).format(value);
   const lines = salesNotes.flatMap((note) => note.lines || []);
   const pendingAmount = lines.reduce((sum, line) => sum + (line.pendingAmount || 0), 0);
@@ -441,8 +491,6 @@ export function renderDashboard() {
       ${metricCard("Guías por incorporar", String(pendingGuides).padStart(2, "0"), "Referencias manuales pendientes", icon("guide"))}
       ${metricCard("Casos abiertos", String(openReviews).padStart(2, "0"), "Pueden seguir abiertos tras el cierre", icon("alert"))}
     </div>
-
-    ${commercialSummary(state)}
 
     <div class="dashboard-grid">
       <section class="panel panel--table">

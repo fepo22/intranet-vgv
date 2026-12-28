@@ -93,7 +93,7 @@ final class SessionAuth
     public static function findAdmin(PDO $db, string $token): ?array
     {
         $stmt = $db->prepare(
-            'SELECT a.id, a.username, a.email, a.full_name, a.role, a.active, a.must_change_password, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), s.expires_at) AS expires_in_seconds,
+            '            SELECT a.id, a.username, a.email, a.full_name, a.role, a.seller_code, a.active, a.must_change_password, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), s.expires_at) AS expires_in_seconds,
                     s.csrf_token_hash
              FROM apptms_admin_sessions s
              JOIN apptms_admins a ON a.id = s.admin_id
