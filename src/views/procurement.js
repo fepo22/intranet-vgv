@@ -144,7 +144,7 @@ function ocOriginText(meta) {
     : `Archivo: ${when}`;
 }
 
-const pendingValue = (line) => (line.ordered > 0 ? (line.subtotal * line.pending) / line.ordered : 0);
+export const pendingOcValue = (line) => (line.ordered > 0 ? (line.subtotal * line.pending) / line.ordered : 0);
 const normalizeName = (value) => String(value || "").trim().replace(/\s+/g, " ").toUpperCase();
 const formatMoney = (value) => `$${Math.round(value).toLocaleString("es-CL")}`;
 
@@ -156,7 +156,7 @@ function groupOcSuppliers(lines) {
     entry.orders.add(line.oc);
     entry.codes.add(line.code);
     if (line.client) entry.clients.add(line.client);
-    entry.pendingValue += pendingValue(line);
+    entry.pendingValue += pendingOcValue(line);
     suppliers.set(line.supplier, entry);
   }
   return [...suppliers.values()].sort((a, b) => b.pendingValue - a.pendingValue);
@@ -212,7 +212,7 @@ function groupOcOrders(lines) {
     if (line.client) order.clients.add(line.client);
     order.pendingUnits += line.pending;
     order.orderedUnits += line.ordered;
-    order.pendingValue += pendingValue(line);
+    order.pendingValue += pendingOcValue(line);
     orders.set(line.oc, order);
   }
   return [...orders.values()].sort((a, b) => (b.issuedOn || "").localeCompare(a.issuedOn || ""));

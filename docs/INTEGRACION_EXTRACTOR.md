@@ -249,6 +249,9 @@ Los errores registran la etapa (`extraccion`, `envio`, `importacion`) en `state.
   `/api/notas-pendientes` y `/api/oc`. El backend publica `freshUntil`: fecha del Excel más 4 h 30 min
   para stock o 2 h 30 min para NV/OC (intervalo estándar más 30 min de margen). Es edad real,
   incluso de noche o en fines de semana. Cambiar los intervalos locales no cambia esta política del servidor.
+- El dashboard general y el de Abastecimiento muestran el mismo monto pendiente de recibir para
+  una misma carga de OC. El total y el desglose por proveedor se calculan por línea como
+  `subtotal × cantidad pendiente ÷ cantidad pedida`.
 - Si un usuario sube manualmente un archivo de NV ("Cargar archivo"), ese archivo tiene prioridad sobre
   la base hasta que se pulse "Actualizar" (comportamiento existente).
 
@@ -256,6 +259,7 @@ Los errores registran la etapa (`extraccion`, `envio`, `importacion`) en `state.
 
 ```powershell
 php api/tests/run.php                                        # PHP (autenticación, validación, rutas)
+node --test .\tests\oc-dashboard.test.mjs                    # JavaScript (saldo por recibir de OC)
 cd extractor; .\.venv\Scripts\python.exe -m unittest         # Python (cliente, outbox, robot)
 ```
 

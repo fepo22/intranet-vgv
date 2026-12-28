@@ -2,7 +2,7 @@ import { getState, canPlanRequest, getCommitmentVsStock, getNoteFollowUp, getCom
 import { isReportStale } from "../data/report-freshness.js";
 import { badge, button, dataTable, metricCard, pageHeading, sectionHeader } from "../components/ui.js";
 import { icon } from "../components/layout.js";
-import { renderCommitmentPanel } from "./procurement.js";
+import { pendingOcValue, renderCommitmentPanel } from "./procurement.js";
 import { escapeHtml, formatDate } from "../components/ui.js";
 
 const clp = (value) => new Intl.NumberFormat("es-CL", { style: "currency", currency: "CLP", maximumFractionDigits: 0 }).format(value);
@@ -117,6 +117,20 @@ export function agingCsv(bucketId, sellerLower = "") {
   return { csv, filename, count: body.length };
 }
 
+function summarizePendingOc(lines) {
+  const supplierTotals = new Map();
+  for (const line of lines) {
+    const entry = supplierTotals.get(line.supplier) || { supplier: line.supplier, orders: new Set(), pending: 0, amount: 0 };
+    entry.orders.add(line.oc);
+    entry.pending += Number(line.pending) || 0;
+    entry.amount += pendingOcValue(line);
+    supplierTotals.set(line.supplier, entry);
+  }
+  const suppliers = [...supplierTotals.values()];
+  const total = suppliers.reduce((sum, entry) => sum + entry.amount, 0);
+  return { suppliers: suppliers.sort((a, b) => b.amount - a.amount), total };
+}
+
 // Cruce gerencial de los tres informes de Compudata importados en MySQL VGV: NV pendientes, inventario y OC en tránsito.
 function managementSummary(state) {
   const notes = state.salesNotes || [];
@@ -150,17 +164,9 @@ function managementSummary(state) {
     <td>${pct(entry.amount, pendingTotal)}</td></tr>`);
 
   const ocLines = ocReady ? state.oc.lines : [];
-  const suppliers = new Map();
-  for (const line of ocLines) {
-    const value = line.ordered > 0 ? (line.subtotal * line.pending) / line.ordered : 0;
-    const entry = suppliers.get(line.supplier) || { supplier: line.supplier, orders: new Set(), amount: 0 };
-    entry.orders.add(line.oc);
-    entry.amount += value;
-    suppliers.set(line.supplier, entry);
-  }
-  const ocTotal = [...suppliers.values()].reduce((sum, entry) => sum + entry.amount, 0);
+  const { suppliers, total: ocTotal } = summarizePendingOc(ocLines);
   const ocCount = new Set(ocLines.map((line) => line.oc)).size;
-  const supplierRows = [...suppliers.values()].sort((a, b) => b.amount - a.amount).slice(0, 5).map((entry) => `<tr>
+  const supplierRows = suppliers.slice(0, 5).map((entry) => `<tr>
     <td>${escapeHtml(entry.supplier)}</td><td>${entry.orders.size}</td><td>${clp(entry.amount)}</td>
     <td>${pct(entry.amount, ocTotal)}</td>
   </tr>`);
@@ -240,7 +246,7 @@ function managementSummary(state) {
       ${sectionHeader("Resumen gerencial · Compudata", "Cruce de NV pendientes, inventario por bodega y OC en tránsito importados desde Compudata.", `<button class="text-action" data-route="supply-requests">Ir a Abastecimiento <span>→</span></button>`)}
       <div class="metric-grid">
         ${metricCard("Pendiente por despachar", salesReady ? clp(pendingTotal) : "—", salesReady ? `${notes.length} NV · ${clients.size} clientes` : "NV no disponibles", icon("request"))}
-        ${metricCard("Comprometido con proveedores", ocReady ? clp(ocTotal) : "—", ocReady ? `${suppliers.size} proveedores · ${ocCount} OC en tránsito` : "OC no disponibles", icon("truck"))}
+        ${metricCard("Comprometido con proveedores", ocReady ? clp(ocTotal) : "—", ocReady ? `${suppliers.length} proveedores · ${ocCount} OC en tránsito` : "OC no disponibles", icon("truck"))}
         ${metricCard("Productos con stock", stockReady ? qty(withStock) : "—", stockReady ? `${warehouses.size} bodegas · ${negativeCount} con stock negativo` : "Inventario no disponible", icon("guide"))}
         ${metricCard("Productos NV cubiertos", coverage.length ? `${covered}/${coverage.length}` : "—", `${coveredWithOc} se cubren con OC · ${noStock} sin inventario`, icon("check"))}
         ${metricCard("Productos en déficit", String(deficit.length).padStart(2, "0"), "No alcanzan ni con stock + OC en tránsito", icon("alert"))}
@@ -374,23 +380,12 @@ function supplySummary(state) {
   const ocLines = ocReady ? (state.oc.lines || []) : [];
   const ocCount = new Set(ocLines.map((line) => line.oc)).size;
   const ocUnits = ocLines.reduce((sum, line) => sum + (Number(line.pending) || 0), 0);
-  const ocAmount = ocLines.reduce((sum, line) => sum + (Number(line.subtotal) || 0), 0);
-
-  const supplierTotals = new Map();
-  ocLines.forEach((line) => {
-    const name = line.supplier || "Sin proveedor";
-    const entry = supplierTotals.get(name) || { name, oc: new Set(), pending: 0, amount: 0 };
-    entry.oc.add(line.oc);
-    entry.pending += Number(line.pending) || 0;
-    entry.amount += Number(line.subtotal) || 0;
-    supplierTotals.set(name, entry);
-  });
-  const supplierRows = [...supplierTotals.values()]
-    .sort((a, b) => b.amount - a.amount)
+  const { suppliers, total: ocTotal } = summarizePendingOc(ocLines);
+  const supplierRows = suppliers
     .slice(0, 6)
     .map((entry) => `<tr>
-      <td><span class="table-primary">${escapeHtml(entry.name)}</span></td>
-      <td>${entry.oc.size}</td>
+      <td><span class="table-primary">${escapeHtml(entry.supplier || "Sin proveedor")}</span></td>
+      <td>${entry.orders.size}</td>
       <td>${qty(entry.pending)} unidades</td>
       <td>${clp(entry.amount)}</td>
     </tr>`);
@@ -422,7 +417,7 @@ function supplySummary(state) {
         ${metricCard("Solicitudes pendientes", String(pendingRequests.length).padStart(2, "0"), `${supplyRequests.length} solicitudes registradas`, icon("request"))}
         ${metricCard("OC en tránsito", String(ocCount).padStart(2, "0"), ocReady ? `${ocLines.length} líneas pendientes` : "OC no disponibles", icon("truck"))}
         ${metricCard("Unidades por recibir", qty(ocUnits), ocReady ? "Saldos pendientes desde Compudata" : "OC no disponibles", icon("guide"))}
-        ${metricCard("Monto comprometido", ocReady ? clp(ocAmount) : "—", "OC de proveedores", icon("guide"))}
+        ${metricCard("Monto comprometido", ocReady ? clp(ocTotal) : "—", ocReady ? "Saldo por recibir de OC" : "OC no disponibles", icon("guide"))}
         ${metricCard("Productos con stock", String(productsWithStock).padStart(2, "0"), stockReady ? `${Object.keys(state.stock.items || {}).length} productos registrados` : "Inventario no disponible", icon("check"))}
       </div>
       <div class="dashboard-grid">
