@@ -87,9 +87,38 @@ function renderApp() {
   }
   const view = routeViews[route] || renderDashboard;
   document.getElementById("app").innerHTML = renderShell(route, view(), toastMessage, adminSession.username, getState().activeRole, getState().accountRole);
+  applyAccordionState();
   // #modal-root lives inside the shell, so the mandatory password form must be restored after every render.
   if (mustChangePassword()) openForcedPasswordModal();
 }
+
+// Views render accordions open by default; re-renders must keep what the user collapsed.
+const ACCORDION_STORAGE_KEY = "vgv.accordions";
+const accordionState = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(ACCORDION_STORAGE_KEY)) || {};
+  } catch {
+    return {};
+  }
+})();
+
+function applyAccordionState() {
+  document.querySelectorAll("details[data-accordion]").forEach((element) => {
+    const saved = accordionState[element.dataset.accordion];
+    if (typeof saved === "boolean") element.open = saved;
+  });
+}
+
+document.addEventListener("toggle", (event) => {
+  const element = event.target;
+  if (!(element instanceof HTMLDetailsElement) || !element.dataset.accordion) return;
+  accordionState[element.dataset.accordion] = element.open;
+  try {
+    localStorage.setItem(ACCORDION_STORAGE_KEY, JSON.stringify(accordionState));
+  } catch {
+    // Storage may be unavailable (private mode); in-memory state still applies.
+  }
+}, true);
 
 function mustChangePassword() {
   return Boolean(adminSession?.mustChangePassword);
