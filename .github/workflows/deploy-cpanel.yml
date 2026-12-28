@@ -96,7 +96,7 @@ jobs:
           timeout: 120000
           security: strict
           local-dir: ./dist-front/
-          server-dir: ${{ secrets.FTP_FRONTEND_DIR || 'public_html/vgv.cl/intranet/' }}
+          server-dir: ${{ secrets.FTP_FRONTEND_DIR || './' }}
           state-name: .ftp-deploy-frontend-state.json
           exclude: |
             **/.git*
