@@ -123,7 +123,19 @@ $test('bulk account route and temporary password rule are present', function() u
     return str_contains($routes, '/api/admin/users/import')
         && str_contains($controller, 'must_change_password')
         && str_contains($controller, 'Vgv-')
-        && str_contains($controller, 'Solo Gerencia puede crear cuentas Gerencia');
+        && str_contains($controller, 'roleManagementError((string)$admin[\'role\'], $account[\'role\'])');
+});
+$test('only Administrador manages Administrador accounts and Gerencia manages Gerencia', function() {
+    $controller = (new ReflectionClass(\Vgv\Intranet\Controllers\UserAdminController::class))->newInstanceWithoutConstructor();
+    $check = new ReflectionMethod($controller, 'roleManagementError');
+    $check->setAccessible(true);
+    return $check->invoke($controller, 'Administrador', 'Administrador') === null
+        && $check->invoke($controller, 'Administrador', 'Gerencia') === null
+        && $check->invoke($controller, 'Gerencia', 'Gerencia') === null
+        && $check->invoke($controller, 'Gerencia', 'Administrador') !== null
+        && $check->invoke($controller, 'Administrativo', 'Gerencia') !== null
+        && $check->invoke($controller, 'Administrativo', 'Administrador') !== null
+        && $check->invoke($controller, 'Administrativo', 'Comercial') === null;
 });
 $test('toll parser preserves decimal amounts read from Excel', function() {
     $method = new ReflectionMethod(TollConsolidadoParser::class, 'number');
@@ -218,7 +230,7 @@ $test('commercial account scope requires seller code and has server-side NV filt
 $test('legacy role migration does not promote accounts to Gerencia', function() use ($root) {
     $migration = file_get_contents($root . '/database/migrations/004_auth_roles.sql');
     return str_contains($migration, "SET role = 'Administrativo'")
-        && str_contains($migration, "role NOT IN ('Gerencia','Comercial','Abastecimiento','Logística','Facturación','Conductor','Administrativo')");
+        && str_contains($migration, "role NOT IN ('Administrador','Gerencia','Comercial','Abastecimiento','Logística','Facturación','Conductor','Administrativo')");
 });
 $test('temporary password state blocks normal routes', function() use ($root) {
     $middleware = file_get_contents($root . '/app/Middleware/Auth.php');

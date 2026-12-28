@@ -83,7 +83,7 @@ final class ApiRouter
         if ($path === '/api/gps/odometros') {
             Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo', 'Facturación', 'Conductor']);
             if ($method === 'POST') Auth::requireCsrf($db, $admin);
-            $includeLocation = in_array($admin['role'] ?? '', ['Gerencia', 'Administrativo'], true);
+            $includeLocation = in_array($admin['role'] ?? '', ['Administrador', 'Gerencia', 'Administrativo'], true);
             (new GpsController())->run($db, $path, $method, $includeLocation);
         }
         if ($path === '/api/integraciones/importaciones' && $method === 'GET') {

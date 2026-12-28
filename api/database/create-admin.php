@@ -21,7 +21,7 @@ echo "Nueva contraseña (mínimo 12 caracteres): ";
 $password = trim((string)fgets(STDIN));
 echo "Confirma la contraseña: ";
 $confirmation = trim((string)fgets(STDIN));
-echo "Rol (Gerencia, Comercial, Abastecimiento, Logística, Facturación, Conductor, Administrativo): ";
+echo "Rol (Administrador, Gerencia, Comercial, Abastecimiento, Logística, Facturación, Conductor, Administrativo): ";
 $role = trim((string)fgets(STDIN));
 
 if ($username === '' || strlen($username) > 80) {
@@ -36,8 +36,8 @@ if (strlen($password) < 12 || !hash_equals($password, $confirmation)) {
     fwrite(STDERR, "La contraseña no cumple el mínimo o no coincide.\n");
     exit(1);
 }
-if (!in_array($role, ['Gerencia', 'Comercial', 'Abastecimiento', 'Logística', 'Facturación', 'Conductor', 'Administrativo'], true)) {
-    fwrite(STDERR, "Rol inválido. Usa Gerencia, Comercial, Abastecimiento, Logística, Facturación, Conductor o Administrativo.\n");
+if (!in_array($role, ['Administrador', 'Gerencia', 'Comercial', 'Abastecimiento', 'Logística', 'Facturación', 'Conductor', 'Administrativo'], true)) {
+    fwrite(STDERR, "Rol inválido. Usa Administrador, Gerencia, Comercial, Abastecimiento, Logística, Facturación, Conductor o Administrativo.\n");
     exit(1);
 }
 

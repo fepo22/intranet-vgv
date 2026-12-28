@@ -125,7 +125,7 @@ export function toggleNavGroup(section) {
   else collapsedGroups.add(section);
 }
 
-export function renderShell(route, content, toast = "", adminUsername = "", activeRole = "Gerencia") {
+export function renderShell(route, content, toast = "", adminUsername = "", activeRole = "Gerencia", roleLabel = activeRole) {
   let navigation = getNavigation();
   const allowedRoutes = routesForRole(activeRole);
   navigation = navigation
@@ -190,7 +190,7 @@ export function renderShell(route, content, toast = "", adminUsername = "", acti
             <div class="topbar-divider"></div>
             <div class="user-chip">
               <div class="avatar">${escapeHtml(initials)}</div>
-              <div class="user-chip__text"><strong>${escapeHtml(adminUsername || "Administrador")}</strong><small>${escapeHtml(activeRole)}</small></div>
+              <div class="user-chip__text"><strong>${escapeHtml(adminUsername || "Administrador")}</strong><small>${escapeHtml(roleLabel)}</small></div>
             </div>
             <button type="button" class="button button--secondary button--small" data-action="change-own-password">Cambiar contraseña</button>
             <button type="button" class="button button--secondary button--small" data-action="logout">Cerrar sesión</button>

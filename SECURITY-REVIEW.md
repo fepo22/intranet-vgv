@@ -14,12 +14,14 @@ Fecha: 2026-12-18
 
 ## Hallazgo 1: administración de cuentas
 
-La administración de cuentas quedó restringida a `Gerencia` y `Administrativo`.
+La administración de cuentas quedó restringida a `Administrador`, `Gerencia` y `Administrativo`.
 
 Reglas aplicadas:
 
-- Solo `Gerencia` puede asignar el rol `Gerencia`.
-- Solo `Gerencia` puede modificar, restablecer o dar de baja cuentas `Gerencia`.
+- `Administrador` es el rol más alto: supera cualquier verificación de rol.
+- Solo `Administrador` puede asignar el rol `Administrador` o gestionar esas cuentas.
+- Solo `Gerencia` o `Administrador` pueden asignar el rol `Gerencia`.
+- Solo `Gerencia` o `Administrador` pueden modificar, restablecer o dar de baja cuentas `Gerencia`.
 - Ningún usuario puede darse de baja a sí mismo.
 - `Administrativo` puede gestionar cuentas de otros roles operativos.
 - Las operaciones siguen protegidas por sesión y CSRF.

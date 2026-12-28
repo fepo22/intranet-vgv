@@ -24,7 +24,7 @@ final class Auth
     public static function requireRole(array $admin, array $roles): void
     {
         $role = (string)($admin['role'] ?? 'Gerencia');
-        if (!in_array($role, $roles, true)) {
+        if ($role !== SessionAuth::SUPERUSER_ROLE && !in_array($role, $roles, true)) {
             JsonResponse::error('Tu perfil no tiene permiso para esta sección.', 403);
         }
     }

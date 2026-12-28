@@ -42,7 +42,10 @@ export function renderBulkUserImportForm() {
 }
 
 export function renderUserForm(user = null) {
-  const roles = ["Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo"];
+  const assignable = ["Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo"];
+  const roles = getState().accountRole === "Administrador" || user?.role === "Administrador"
+    ? ["Administrador", ...assignable]
+    : assignable;
   return `
     <form class="stack-form" data-form="${user ? "edit-user" : "new-user"}" ${user ? `data-user-id="${escapeHtml(String(user.id))}"` : ""}>
       <div class="form-grid">

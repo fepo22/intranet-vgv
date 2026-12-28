@@ -100,8 +100,9 @@ final class UserAdminController
                 && (!ctype_digit($account['sellerCode']) || (int)$account['sellerCode'] <= 0)) {
                 $errors[] = ['line' => $line, 'email' => $account['email'], 'error' => 'Código de vendedor requerido'];
             }
-            if ((string)$admin['role'] !== 'Gerencia' && $account['role'] === 'Gerencia') {
-                $errors[] = ['line' => $line, 'email' => $account['email'], 'error' => 'Solo Gerencia puede crear cuentas Gerencia'];
+            $roleError = $this->roleManagementError((string)$admin['role'], $account['role']);
+            if ($roleError !== null) {
+                $errors[] = ['line' => $line, 'email' => $account['email'], 'error' => $roleError];
             }
             if (isset($emails[$account['email']])) {
                 $errors[] = ['line' => $line, 'email' => $account['email'], 'error' => 'Correo repetido en el archivo'];
@@ -253,17 +254,26 @@ final class UserAdminController
     private function assertRoleAssignmentAllowed(array $admin, ?string $currentRole, string $newRole): void
     {
         $callerRole = (string)($admin['role'] ?? '');
-        if ($callerRole !== 'Gerencia' && ($newRole === 'Gerencia' || $currentRole === 'Gerencia')) {
-            JsonResponse::error('Solo Gerencia puede asignar o modificar cuentas con rol Gerencia.', 403);
-        }
+        $error = $this->roleManagementError($callerRole, $newRole)
+            ?? ($currentRole === null ? null : $this->roleManagementError($callerRole, $currentRole));
+        if ($error !== null) JsonResponse::error($error . '.', 403);
     }
 
     private function assertManagedAccount(array $admin, array $target): void
     {
-        $callerRole = (string)($admin['role'] ?? '');
-        if ($callerRole !== 'Gerencia' && (string)$target['role'] === 'Gerencia') {
-            JsonResponse::error('Solo Gerencia puede gestionar cuentas con rol Gerencia.', 403);
+        $error = $this->roleManagementError((string)($admin['role'] ?? ''), (string)$target['role']);
+        if ($error !== null) JsonResponse::error($error . '.', 403);
+    }
+
+    private function roleManagementError(string $callerRole, string $targetRole): ?string
+    {
+        if ($targetRole === SessionAuth::SUPERUSER_ROLE && $callerRole !== SessionAuth::SUPERUSER_ROLE) {
+            return 'Solo Administrador puede asignar o gestionar cuentas Administrador';
         }
+        if ($targetRole === 'Gerencia' && !in_array($callerRole, [SessionAuth::SUPERUSER_ROLE, 'Gerencia'], true)) {
+            return 'Solo Gerencia o Administrador pueden asignar o gestionar cuentas Gerencia';
+        }
+        return null;
     }
 
     private function body(): array

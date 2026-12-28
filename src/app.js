@@ -86,7 +86,7 @@ function renderApp() {
     return;
   }
   const view = routeViews[route] || renderDashboard;
-  document.getElementById("app").innerHTML = renderShell(route, view(), toastMessage, adminSession.username, getState().activeRole);
+  document.getElementById("app").innerHTML = renderShell(route, view(), toastMessage, adminSession.username, getState().activeRole, getState().accountRole);
 }
 
 function renderLogin(error = "") {
@@ -1518,7 +1518,7 @@ async function restoreAdminApp(admin, expiresInSeconds) {
   setActiveUserName(admin.fullName || admin.username);
   setActiveSellerCode(admin.role === "Comercial" && Number.isInteger(admin.sellerCode) ? admin.sellerCode : null);
   if (typeof admin.role === "string" && [
-    "Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo",
+    "Administrador", "Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo",
   ].includes(admin.role)) {
     setActiveRole(admin.role);
   }
@@ -1557,7 +1557,7 @@ async function initializeAdminApp() {
     const previewParams = new URLSearchParams(window.location.search);
     const previewRole = previewParams.get("role");
     const previewUser = previewParams.get("user");
-    const allowedPreviewRoles = ["Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo"];
+    const allowedPreviewRoles = ["Administrador", "Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo"];
     adminSession = { username: previewUser || "Vista previa", preview: true };
     setActiveUserName(adminSession.username);
     if (allowedPreviewRoles.includes(previewRole)) setActiveRole(previewRole);

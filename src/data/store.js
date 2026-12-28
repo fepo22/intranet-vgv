@@ -1,5 +1,6 @@
 const state = {
   activeRole: "Gerencia",
+  accountRole: "Gerencia",
   activeUserName: "",
   activeSellerCode: null,
   adminUsers: [],
@@ -332,7 +333,9 @@ export function getCommercialRequests() {
 }
 
 export function setActiveRole(role) {
-  state.activeRole = role;
+  // Administrador hereda todos los permisos de interfaz de Gerencia; se conserva el rol real para mostrarlo.
+  state.accountRole = role;
+  state.activeRole = role === "Administrador" ? "Gerencia" : role;
 }
 
 export function setAdminUsers(users) {
