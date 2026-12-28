@@ -207,15 +207,22 @@ final class StagingController
     public function oc(PDO $db, array $admin): never
     {
         try {
-            JsonResponse::send($this->ocPayload(reportsPdo($db)));
+            JsonResponse::send($this->ocPayload(reportsPdo($db), $admin));
         } catch (\Throwable $error) {
             JsonResponse::error('OC pendiente de integración. No hay una carga en el staging ni una ruta de archivos configurada.', 503);
         }
     }
 
-    private function ocPayload(PDO $reports): array
+    private function ocPayload(PDO $reports, ?array $admin = null): array
     {
         $entry = (new StagingRepository($reports))->ocPending();
+        if (($admin['role'] ?? '') === 'Comercial') {
+            // Comercial solo necesita cantidades en tránsito; no se exponen montos ni contactos de proveedores.
+            $entry['lines'] = array_map(
+                static fn(array $line): array => array_diff_key($line, array_flip(['subtotal', 'contact', 'phone'])),
+                $entry['lines']
+            );
+        }
         return [
                 'meta'=>[
                     'source'=>$entry['source'], 'fileModified'=>$entry['fileModified'], 'readAt'=>$entry['readAt'],

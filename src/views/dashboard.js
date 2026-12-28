@@ -2,6 +2,7 @@ import { getState, canPlanRequest, getCommitmentVsStock, getNoteFollowUp, getCom
 import { isReportStale } from "../data/report-freshness.js";
 import { badge, button, dataTable, metricCard, pageHeading, sectionHeader } from "../components/ui.js";
 import { icon } from "../components/layout.js";
+import { renderCommitmentPanel } from "./procurement.js";
 import { escapeHtml, formatDate } from "../components/ui.js";
 
 const clp = (value) => new Intl.NumberFormat("es-CL", { style: "currency", currency: "CLP", maximumFractionDigits: 0 }).format(value);
@@ -285,6 +286,7 @@ export function renderCommercialDashboard() {
   return `
     ${pageHeading(new Intl.DateTimeFormat("es-CL", { dateStyle: "full" }).format(new Date()).replace(/^./, (c) => c.toUpperCase()), "Dashboard Comercial", "Notas de venta pendientes y solicitudes comerciales.")}
     ${commercialSummary(state)}
+    ${renderCommitmentPanel()}
   `;
 }
 

@@ -1,4 +1,4 @@
-import { getState, getCommitmentVsStock, getRequestableQty } from "../data/store.js";
+import { getState, getCommitmentVsStock, getRequestableQty, getCommercialSalesNotes } from "../data/store.js";
 import { isReportStale } from "../data/report-freshness.js";
 import { badge, button, dataTable, pageHeading, searchBar, sectionHeader, escapeHtml } from "../components/ui.js";
 
@@ -107,7 +107,7 @@ const supplierFilters = (count) => `<div class="table-toolbar">
 
 export function renderCommitmentDetail(code) {
   const state = getState();
-  const notes = state.salesNotes
+  const notes = getCommercialSalesNotes()
     .map((note) => ({ note, line: (note.lines || []).find((entry) => entry.code === code) }))
     .filter((entry) => entry.line && Number(entry.line.noteQty) > 0);
   const oc = state.oc.status === "ok" ? state.oc.lines.filter((line) => line.code === String(code).trim()) : [];
@@ -233,6 +233,40 @@ export function renderOcDetail(oc) {
   `;
 }
 
+// Visible para Comercial (el backend limita sus NV a su c?digo de vendedor), Abastecimiento y Gerencia.
+export function renderCommitmentPanel() {
+  const state = getState();
+  if (!["Comercial", "Abastecimiento", "Gerencia"].includes(state.activeRole)) return "";
+  const commitments = getCommitmentVsStock();
+  const stockReady = state.stock.status === "ok";
+  const commitmentRows = commitments
+    .sort((a, b) => (a.balance ?? Infinity) - (b.balance ?? Infinity))
+    .map((row) => {
+      const category = row.balance == null ? "Sin inventario" : row.balance >= 0 ? "Cubierto" : row.projected >= 0 ? "Cubierto con OC" : "Déficit";
+      const tone = category === "Cubierto" ? "positive" : category === "Sin inventario" || category === "Cubierto con OC" ? "warning" : "danger";
+      const label = category === "Déficit" ? `Déficit ${Math.abs(row.projected)}` : category;
+      const deliveryDates = row.deliveryDates?.length
+        ? row.deliveryDates.map((date) => escapeHtml(date)).join("<br>")
+        : "—";
+      return `<tr class="row-clickable" data-action="view-commitment" data-id="${escapeHtml(row.code)}" title="Ver notas de venta asociadas" data-search-row data-status="${category}" data-product="${escapeHtml(`${row.product} ${row.code}`.toLowerCase())}" data-nv="${escapeHtml([...row.notes].join(" ").toLowerCase())}">
+    <td><span class="table-primary">${escapeHtml(row.product)}</span><small class="cell-subtitle">${escapeHtml(row.code)}</small></td>
+    <td>${row.committed} ${escapeHtml(row.unit)}<small class="cell-subtitle">${row.noteCount} NV · sin solicitar: ${row.unrequested}</small></td>
+    <td>${row.stockKnown ? `${row.stockTotal} ${escapeHtml(row.unit)}<small class="cell-subtitle">${row.warehouses.map((entry) => `${escapeHtml(entry.warehouse)}: ${entry.qty}`).join(" · ")}</small>` : "—"}</td>
+    <td>${row.balance == null ? "—" : `${row.balance} ${escapeHtml(row.unit)}`}</td>
+    <td>${row.inTransit ? `${row.inTransit} ${escapeHtml(row.unit)}` : "—"}</td>
+    <td>${deliveryDates}</td>
+    <td>${badge(label, tone)}</td>
+  </tr>`;
+    });
+  const deficitCount = commitments.filter((row) => row.balance != null && row.balance < 0).length;
+  const stockMeta = state.stock.meta;
+  return `
+    <details class="panel panel--accordion" open><summary class="accordion__summary">${sectionHeader("Comprometido por Notas de Venta vs. inventario", stockReady ? `Pendiente de las NV contra el stock bruto de las bodegas (sin descontar reservas). ${deficitCount} producto(s) con déficit. Inventario: ${escapeHtml(stockMeta?.fileModified ? new Date(stockMeta.fileModified).toLocaleString("es-CL") : "—")}${isReportStale(stockMeta) ? " · copia desactualizada" : ""}.` : `Inventario no disponible: ${escapeHtml(state.stock.error || "cargando…")}. Se muestra solo lo comprometido.`)}<span class="accordion__chevron" aria-hidden="true">⌄</span></summary><div class="accordion__body"><div class="accordion__search">${searchBar("Buscar producto o código")}</div>
+      ${commitmentFilters(commitmentRows.length)}
+      ${dataTable(["Producto", "Comprometido en NV", "Stock inventario", "Saldo (stock − comprometido)", "En tránsito (OC)", "Fecha entrega", "Estado"], commitmentRows, "No hay Notas de Venta pendientes cargadas.")}
+    </div></details>`;
+}
+
 export function renderSupplyRequests() {
   const state = getState();
   const canView = ["Abastecimiento", "Gerencia"].includes(state.activeRole);
@@ -259,34 +293,7 @@ export function renderSupplyRequests() {
     <td>${badge(request.status)}</td><td>${escapeHtml(request.planId || "Sin planificación")}</td>
     <td><button class="button button--small button--secondary" data-action="view-request" data-id="${escapeHtml(request.id)}">Detalle</button></td>
   </tr>`);
-  const commitments = canView ? getCommitmentVsStock() : [];
-  const stockReady = state.stock.status === "ok";
-  const commitmentRows = commitments
-    .sort((a, b) => (a.balance ?? Infinity) - (b.balance ?? Infinity))
-    .map((row) => {
-      const category = row.balance == null ? "Sin inventario" : row.balance >= 0 ? "Cubierto" : row.projected >= 0 ? "Cubierto con OC" : "Déficit";
-      const tone = category === "Cubierto" ? "positive" : category === "Sin inventario" || category === "Cubierto con OC" ? "warning" : "danger";
-      const label = category === "Déficit" ? `Déficit ${Math.abs(row.projected)}` : category;
-      const deliveryDates = row.deliveryDates?.length
-        ? row.deliveryDates.map((date) => escapeHtml(date)).join("<br>")
-        : "—";
-      return `<tr class="row-clickable" data-action="view-commitment" data-id="${escapeHtml(row.code)}" title="Ver notas de venta asociadas" data-search-row data-status="${category}" data-product="${escapeHtml(`${row.product} ${row.code}`.toLowerCase())}" data-nv="${escapeHtml([...row.notes].join(" ").toLowerCase())}">
-    <td><span class="table-primary">${escapeHtml(row.product)}</span><small class="cell-subtitle">${escapeHtml(row.code)}</small></td>
-    <td>${row.committed} ${escapeHtml(row.unit)}<small class="cell-subtitle">${row.noteCount} NV · sin solicitar: ${row.unrequested}</small></td>
-    <td>${row.stockKnown ? `${row.stockTotal} ${escapeHtml(row.unit)}<small class="cell-subtitle">${row.warehouses.map((entry) => `${escapeHtml(entry.warehouse)}: ${entry.qty}`).join(" · ")}</small>` : "—"}</td>
-    <td>${row.balance == null ? "—" : `${row.balance} ${escapeHtml(row.unit)}`}</td>
-    <td>${row.inTransit ? `${row.inTransit} ${escapeHtml(row.unit)}` : "—"}</td>
-    <td>${deliveryDates}</td>
-    <td>${badge(label, tone)}</td>
-  </tr>`;
-    });
-  const deficitCount = commitments.filter((row) => row.balance != null && row.balance < 0).length;
-  const stockMeta = state.stock.meta;
-  const commitmentPanel = canView ? `
-    <details class="panel panel--accordion" open><summary class="accordion__summary">${sectionHeader("Comprometido por Notas de Venta vs. inventario", stockReady ? `Pendiente de las NV contra el stock bruto de las bodegas (sin descontar reservas). ${deficitCount} producto(s) con déficit. Inventario: ${escapeHtml(stockMeta?.fileModified ? new Date(stockMeta.fileModified).toLocaleString("es-CL") : "—")}${isReportStale(stockMeta) ? " · copia desactualizada" : ""}.` : `Inventario no disponible: ${escapeHtml(state.stock.error || "cargando…")}. Se muestra solo lo comprometido.`)}<span class="accordion__chevron" aria-hidden="true">⌄</span></summary><div class="accordion__body"><div class="accordion__search">${searchBar("Buscar producto o código")}</div>
-      ${commitmentFilters(commitmentRows.length)}
-      ${dataTable(["Producto", "Comprometido en NV", "Stock inventario", "Saldo (stock − comprometido)", "En tránsito (OC)", "Fecha entrega", "Estado"], commitmentRows, "No hay Notas de Venta pendientes cargadas.")}
-    </div></details>` : "";
+  const commitmentPanel = canView ? renderCommitmentPanel() : "";
   const ocReady = state.oc.status === "ok";
   const suppliers = canView && ocReady ? groupOcSuppliers(state.oc.lines) : [];
   const committedTotal = suppliers.reduce((sum, entry) => sum + entry.pendingValue, 0);

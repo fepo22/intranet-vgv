@@ -191,7 +191,7 @@ export function setImportsError(error) {
 export function getCommitmentVsStock() {
   const stockReady = state.stock.status === "ok";
   const byCode = new Map();
-  for (const note of state.salesNotes) {
+  for (const note of getCommercialSalesNotes()) {
     for (const line of note.lines || []) {
       const qty = Number(line.noteQty) || 0;
       if (qty <= 0) continue;

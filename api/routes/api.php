@@ -100,7 +100,7 @@ final class ApiRouter
             (new StateController())->put($db, $admin);
         }
         if ($path === '/api/stock' && $method === 'GET') {
-            Auth::requireRole($admin, ['Gerencia', 'Abastecimiento']);
+            Auth::requireRole($admin, ['Gerencia', 'Abastecimiento', 'Comercial']);
             (new StagingController())->stock($db, $admin);
         }
         if ($path === '/api/stock/refrescar' && $method === 'POST') {
@@ -109,7 +109,7 @@ final class ApiRouter
             (new StagingController())->stock($db, $admin);
         }
         if ($path === '/api/notas-pendientes' && $method === 'GET') {
-            Auth::requireRole($admin, ['Gerencia', 'Comercial']);
+            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento']);
             (new StagingController())->sales($db, $admin);
         }
         if ($path === '/api/notas-pendientes/refrescar' && $method === 'POST') {
@@ -130,7 +130,7 @@ final class ApiRouter
             (new StagingController())->upload($db, $admin, $manualReports[$path]);
         }
         if ($path === '/api/oc' && $method === 'GET') {
-            Auth::requireRole($admin, ['Gerencia', 'Abastecimiento']);
+            Auth::requireRole($admin, ['Gerencia', 'Abastecimiento', 'Comercial']);
             (new StagingController())->oc($db, $admin);
         }
         if ($path === '/api/oc/refrescar' && $method === 'POST') {
