@@ -118,7 +118,7 @@ final class AuthController
         ]);
     }
 
-    /** Comerciales asignados a una cuenta Administrativo; vac?o para los dem?s perfiles. */
+    /** Comerciales asignados a una cuenta Administrativo; vacío para los demás perfiles. */
     private function portfolio(PDO $db, array $admin, string $role): array
     {
         if ($role !== 'Administrativo') return [];

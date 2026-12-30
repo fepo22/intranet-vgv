@@ -20,6 +20,7 @@ final class SessionAuth
         'Facturación',
         'Conductor',
         'Administrativo',
+        'Gerencia Comercial',
     ];
 
     public static function createToken(): string

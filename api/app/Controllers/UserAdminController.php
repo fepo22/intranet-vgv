@@ -13,15 +13,24 @@ use Vgv\Intranet\Support\JsonResponse;
 
 final class UserAdminController
 {
+    private const MANAGER_ROLES = ['Gerencia', 'Administrativo', 'Gerencia Comercial'];
+    /** Gerencia Comercial solo ve y gestiona las cuentas de su equipo. */
+    private const COMMERCIAL_TEAM_ROLES = ['Comercial', 'Administrativo'];
+    private const PORTFOLIO_MANAGERS = [SessionAuth::SUPERUSER_ROLE, 'Gerencia', 'Gerencia Comercial'];
+
     public function list(PDO $db, array $admin): never
     {
-        Auth::requireRole($admin, ['Gerencia', 'Administrativo']);
+        Auth::requireRole($admin, self::MANAGER_ROLES);
         $stmt = $db->query(
             'SELECT id, username, email, full_name, role, seller_code, active, created_at, updated_at
              FROM apptms_admins
              ORDER BY full_name, email, username'
         );
         $users = $stmt->fetchAll();
+        if (($admin['role'] ?? '') === 'Gerencia Comercial') {
+            $users = array_values(array_filter($users, static fn(array $user): bool =>
+                in_array($user['role'], self::COMMERCIAL_TEAM_ROLES, true) || (int)$user['id'] === (int)$admin['id']));
+        }
         try {
             $portfolios = (new PortfolioRepository($db))->all();
         } catch (\Throwable $error) {
@@ -35,7 +44,7 @@ final class UserAdminController
 
     public function create(PDO $db, array $admin): never
     {
-        Auth::requireRole($admin, ['Gerencia', 'Administrativo']);
+        Auth::requireRole($admin, self::MANAGER_ROLES);
         $body = $this->body();
         $email = strtolower(trim((string)($body['email'] ?? '')));
         $fullName = trim((string)($body['fullName'] ?? ''));
@@ -185,7 +194,7 @@ final class UserAdminController
 
     public function update(PDO $db, array $admin, int $id): never
     {
-        Auth::requireRole($admin, ['Gerencia', 'Administrativo']);
+        Auth::requireRole($admin, self::MANAGER_ROLES);
         $body = $this->body();
         $email = strtolower(trim((string)($body['email'] ?? '')));
         $fullName = trim((string)($body['fullName'] ?? ''));
@@ -226,7 +235,7 @@ final class UserAdminController
 
     public function resetPassword(PDO $db, array $admin, int $id): never
     {
-        Auth::requireRole($admin, ['Gerencia', 'Administrativo']);
+        Auth::requireRole($admin, self::MANAGER_ROLES);
         $row = $this->getOne($db, $id);
         $this->assertManagedAccount($admin, $row);
         $temporary = rtrim(strtr(base64_encode(random_bytes(18)), '+/', '-_'), '=');
@@ -246,7 +255,7 @@ final class UserAdminController
 
     public function delete(PDO $db, array $admin, int $id): never
     {
-        Auth::requireRole($admin, ['Gerencia', 'Administrativo']);
+        Auth::requireRole($admin, self::MANAGER_ROLES);
         if ($id === (int)$admin['id']) JsonResponse::error('No puedes desactivar tu propia cuenta.', 400);
         $target = $this->getOne($db, $id);
         $this->assertManagedAccount($admin, $target);
@@ -281,6 +290,12 @@ final class UserAdminController
 
     private function roleManagementError(string $callerRole, string $targetRole): ?string
     {
+        if ($callerRole === 'Gerencia Comercial' && !in_array($targetRole, self::COMMERCIAL_TEAM_ROLES, true)) {
+            return 'Gerencia Comercial solo gestiona cuentas Comercial y Administrativo';
+        }
+        if ($targetRole === 'Gerencia Comercial' && !in_array($callerRole, [SessionAuth::SUPERUSER_ROLE, 'Gerencia'], true)) {
+            return 'Solo Gerencia o Administrador pueden asignar o gestionar cuentas Gerencia Comercial';
+        }
         if ($targetRole === SessionAuth::SUPERUSER_ROLE && $callerRole !== SessionAuth::SUPERUSER_ROLE) {
             return 'Solo Administrador puede asignar o gestionar cuentas Administrador';
         }
@@ -298,8 +313,8 @@ final class UserAdminController
     {
         if ($role !== 'Administrativo') return [];
         if (!array_key_exists('portfolio', $body)) return null;
-        if (!in_array((string)($admin['role'] ?? ''), [SessionAuth::SUPERUSER_ROLE, 'Gerencia'], true)) {
-            JsonResponse::error('Solo Administrador o Gerencia pueden asignar carteras comerciales.', 403);
+        if (!in_array((string)($admin['role'] ?? ''), self::PORTFOLIO_MANAGERS, true)) {
+            JsonResponse::error('Solo Administrador, Gerencia o Gerencia Comercial pueden asignar carteras comerciales.', 403);
         }
         try {
             return PortfolioRepository::normalizeIds($body['portfolio']);

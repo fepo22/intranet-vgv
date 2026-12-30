@@ -39,7 +39,7 @@ final class StagingController
         }
     }
 
-    /** @param list<int>|null $sellerCodes Comercial: su c?digo; Administrativo: su cartera; null = todas. */
+    /** @param list<int>|null $sellerCodes Comercial: su código; Administrativo: su cartera; null = todas. */
     private function salesPayload(PDO $reports, ?array $sellerCodes = null): array
     {
         $entry = (new StagingRepository($reports))->salesPending();

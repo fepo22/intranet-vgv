@@ -38,6 +38,7 @@ const defaultNavigation = [
     { id: "gps", label: "GPS", code: "GPS", icon: "gps" }
   ] },
   { section: "Comercial", items: [
+    { id: "commercial-management", label: "Gerencia comercial", code: "GC", icon: "dashboard" },
     { id: "commercial-dashboard", label: "Dashboard Comercial", code: "DC", icon: "dashboard" },
     { id: "commercial-requests", label: "Solicitudes comerciales", code: "D", icon: "request" }
   ] },
@@ -67,6 +68,7 @@ export function routesForRole(role) {
   const ids = defaultNavigation.flatMap((group) => group.items.map((item) => item.id));
   if (role === "Gerencia") return new Set(ids);
   if (role === "Comercial") return new Set(["commercial-dashboard", "commercial-requests"]);
+  if (role === "Gerencia Comercial") return new Set(["commercial-management", "commercial-dashboard", "commercial-requests", "inventory", "users"]);
   if (role === "Abastecimiento") return new Set(["supply-dashboard", "inventory", "supply-requests"]);
   if (role === "Logística") return new Set(["vehicles", "drivers", "planning-inbox", "validation", "assignments", "stops", "guides", "plans", "deliveries", "incidents"]);
   if (role === "Facturación") return new Set(["guides", "plans"]);

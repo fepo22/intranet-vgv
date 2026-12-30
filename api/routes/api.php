@@ -92,30 +92,30 @@ final class ApiRouter
             (new ExtractorController())->history($db);
         }
         if ($path === '/api/estado' && $method === 'GET') {
-            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento', 'Logística', 'Facturación', 'Conductor', 'Administrativo']);
+            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento', 'Logística', 'Facturación', 'Conductor', 'Administrativo', 'Gerencia Comercial']);
             (new StateController())->get($db, $admin);
         }
         if ($path === '/api/estado/version' && $method === 'GET') {
-            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento', 'Logística', 'Facturación', 'Conductor', 'Administrativo']);
+            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento', 'Logística', 'Facturación', 'Conductor', 'Administrativo', 'Gerencia Comercial']);
             (new StateController())->version($db);
         }
         if ($path === '/api/estado' && $method === 'PUT') {
             Auth::requireCsrf($db, $admin);
-            Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo']);
+            Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo', 'Gerencia Comercial']);
             (new StateController())->put($db, $admin);
         }
         if ($path === '/api/estado/solicitudes' && $method === 'POST') {
             Auth::requireCsrf($db, $admin);
-            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento', 'Administrativo']);
+            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento', 'Administrativo', 'Gerencia Comercial']);
             (new StateController())->appendRequest($db, $admin);
         }
         if (preg_match('#^/api/estado/solicitudes/([A-Za-z0-9_-]{1,40})/respuesta$#', $path, $match) && $method === 'POST') {
             Auth::requireCsrf($db, $admin);
-            Auth::requireRole($admin, ['Gerencia', 'Comercial']);
+            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Gerencia Comercial']);
             (new StateController())->respondRequest($db, $admin, $match[1]);
         }
         if ($path === '/api/stock' && $method === 'GET') {
-            Auth::requireRole($admin, ['Gerencia', 'Abastecimiento', 'Comercial', 'Logística']);
+            Auth::requireRole($admin, ['Gerencia', 'Abastecimiento', 'Comercial', 'Logística', 'Gerencia Comercial']);
             (new StagingController())->stock($db, $admin);
         }
         if ($path === '/api/stock/refrescar' && $method === 'POST') {
@@ -124,12 +124,12 @@ final class ApiRouter
             (new StagingController())->stock($db, $admin);
         }
         if ($path === '/api/notas-pendientes' && $method === 'GET') {
-            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento', 'Administrativo']);
+            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento', 'Administrativo', 'Gerencia Comercial']);
             (new StagingController())->sales($db, $admin);
         }
         if ($path === '/api/notas-pendientes/refrescar' && $method === 'POST') {
             Auth::requireCsrf($db, $admin);
-            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Administrativo']);
+            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Administrativo', 'Gerencia Comercial']);
             (new StagingController())->sales($db, $admin);
         }
         $manualReports = [
@@ -143,7 +143,7 @@ final class ApiRouter
             (new StagingController())->upload($db, $admin, $manualReports[$path]);
         }
         if ($path === '/api/oc' && $method === 'GET') {
-            Auth::requireRole($admin, ['Gerencia', 'Abastecimiento', 'Comercial', 'Logística']);
+            Auth::requireRole($admin, ['Gerencia', 'Abastecimiento', 'Comercial', 'Logística', 'Gerencia Comercial']);
             (new StagingController())->oc($db, $admin);
         }
         if ($path === '/api/oc/refrescar' && $method === 'POST') {

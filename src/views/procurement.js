@@ -233,7 +233,7 @@ export function renderOcDetail(oc) {
   `;
 }
 
-// Visible para Comercial (el backend limita sus NV a su c?digo de vendedor), Abastecimiento y Gerencia.
+// Visible para Comercial (el backend limita sus NV a su código de vendedor), Abastecimiento y Gerencia.
 export function renderCommitmentPanel() {
   const state = getState();
   if (!["Comercial", "Abastecimiento", "Gerencia"].includes(state.activeRole)) return "";

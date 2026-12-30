@@ -78,7 +78,7 @@ final class StateController
             $storedVersion = (int)($stored['syncVersion'] ?? 0);
             $baseVersion = $body['baseVersion'] ?? null;
             unset($body['baseVersion']);
-            // Otra terminal guard? despu?s de la base de este cliente: debe traer el remoto y combinar antes de guardar.
+            // Otra terminal guardó después de la base de este cliente: debe traer el remoto y combinar antes de guardar.
             if (is_int($baseVersion) && $baseVersion !== $storedVersion) {
                 $db->rollBack();
                 JsonResponse::error('El estado cambió en otra terminal.', 409, ['conflict' => true, 'syncVersion' => $storedVersion]);
@@ -154,7 +154,7 @@ final class StateController
         $role = (string)($admin['role'] ?? '');
         $type = (string)($request['type'] ?? 'Comercial');
         $allowed = [
-            'Comercial' => ['Comercial', 'Gerencia', 'Administrador', 'Administrativo'],
+            'Comercial' => ['Comercial', 'Gerencia', 'Administrador', 'Administrativo', 'Gerencia Comercial'],
             'Abastecimiento' => ['Abastecimiento', 'Gerencia', 'Administrador'],
         ];
         if (!isset($allowed[$type]) || !in_array($role, $allowed[$type], true)) {

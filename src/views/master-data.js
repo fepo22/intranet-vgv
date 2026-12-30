@@ -4,7 +4,12 @@ import { escapeHtml } from "../components/ui.js";
 
 // Debe coincidir con PortfolioRepository::MAX_SELLERS en la API.
 export const MAX_PORTFOLIO_SELLERS = 5;
-export const canAssignPortfolio = () => ["Administrador", "Gerencia"].includes(getState().accountRole);
+export const canAssignPortfolio = () => ["Administrador", "Gerencia", "Gerencia Comercial"].includes(getState().accountRole);
+// Deben coincidir con UserAdminController::roleManagementError en la API.
+const USER_MANAGER_ROLES = ["Gerencia", "Administrativo", "Gerencia Comercial"];
+const COMMERCIAL_TEAM_ROLES = ["Comercial", "Administrativo"];
+const isCommercialManager = () => getState().activeRole === "Gerencia Comercial";
+const canManageAccount = (user) => !isCommercialManager() || COMMERCIAL_TEAM_ROLES.includes(user.role);
 const isActive = (user) => user.active === true || Number(user.active) === 1;
 const commercialAccounts = () => getState().adminUsers.filter((user) => user.role === "Comercial" && isActive(user));
 const accountName = (user) => user.fullName || user.full_name || user.email || user.username || String(user.id);
@@ -32,10 +37,10 @@ export function renderUsers() {
     <td><div class="role-list"><span class="tag">${escapeHtml(user.role)}</span></div></td>
     <td>${user.role === "Comercial" ? escapeHtml(String(user.sellerCode ?? user.seller_code ?? "—")) : user.role === "Administrativo" ? portfolioLabel(user) : '<span class="muted">—</span>'}</td>
     <td>${badge(user.active ? "Activo" : "Inactivo")}</td>
-    <td><div class="table-actions"><button class="button button--small button--secondary" data-action="edit-user" data-id="${escapeHtml(String(user.id))}">Editar</button><button class="button button--small button--secondary" data-action="reset-user-password" data-id="${escapeHtml(String(user.id))}">Restablecer</button>${user.active && ["Gerencia", "Administrativo"].includes(activeRole) ? `<button class="button button--small button--secondary" data-action="deactivate-user" data-id="${escapeHtml(String(user.id))}">Dar de baja</button>` : ""}</div></td>
+    <td>${canManageAccount(user) ? `<div class="table-actions"><button class="button button--small button--secondary" data-action="edit-user" data-id="${escapeHtml(String(user.id))}">Editar</button><button class="button button--small button--secondary" data-action="reset-user-password" data-id="${escapeHtml(String(user.id))}">Restablecer</button>${user.active && USER_MANAGER_ROLES.includes(activeRole) ? `<button class="button button--small button--secondary" data-action="deactivate-user" data-id="${escapeHtml(String(user.id))}">Dar de baja</button>` : ""}</div>` : '<span class="muted">—</span>'}</td>
   </tr>`);
   return `
-    ${pageHeading("Módulo A · Gestión", "Usuarios, roles y permisos", "Cuentas reales autenticadas por correo electrónico.", ["Gerencia", "Administrativo"].includes(activeRole) ? `<div class="table-actions">${getState().accountRole === "Administrador" ? `<button type="button" class="button button--secondary" data-action="bulk-import-users">Cargar CSV</button>` : ""}<button type="button" class="button button--primary" data-action="new-user">Nueva cuenta</button></div>` : "")}
+    ${pageHeading("Módulo A · Gestión", "Usuarios, roles y permisos", "Cuentas reales autenticadas por correo electrónico.", USER_MANAGER_ROLES.includes(activeRole) ? `<div class="table-actions">${getState().accountRole === "Administrador" ? `<button type="button" class="button button--secondary" data-action="bulk-import-users">Cargar CSV</button>` : ""}<button type="button" class="button button--primary" data-action="new-user">Nueva cuenta</button></div>` : "")}
     <div class="notice notice--info"><span class="notice__symbol">i</span><div><strong>Gestión de usuarios</strong><p>El acceso se determina por el rol guardado en la cuenta autenticada.</p></div></div>
     <section class="panel">
       ${sectionHeader("Cuentas registradas", "Altas, bajas, edición y restablecimiento de contraseñas.", searchBar("Buscar usuario, correo o rol"))}
@@ -57,8 +62,12 @@ export function renderBulkUserImportForm() {
 }
 
 export function renderUserForm(user = null) {
-  const assignable = ["Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo"];
-  const roles = getState().accountRole === "Administrador" || user?.role === "Administrador"
+  const { accountRole } = getState();
+  const assignable = isCommercialManager()
+    ? COMMERCIAL_TEAM_ROLES
+    : ["Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo",
+      ...(["Administrador", "Gerencia"].includes(accountRole) || user?.role === "Gerencia Comercial" ? ["Gerencia Comercial"] : [])];
+  const roles = accountRole === "Administrador" || user?.role === "Administrador"
     ? ["Administrador", ...assignable]
     : assignable;
   return `

@@ -5,7 +5,7 @@ namespace Vgv\Intranet\Repositories;
 
 use PDO;
 
-/** Carteras comerciales asignadas a cuentas Administrativo (mÃ¡ximo MAX_SELLERS comerciales por cuenta). */
+/** Carteras comerciales asignadas a cuentas Administrativo (máximo MAX_SELLERS comerciales por cuenta). */
 final class PortfolioRepository
 {
     public const MAX_SELLERS = 5;
@@ -15,7 +15,7 @@ final class PortfolioRepository
     {
     }
 
-    /** La tabla se crea al primer uso para no depender de una migraciÃ³n manual en cPanel. */
+    /** La tabla se crea al primer uso para no depender de una migración manual en cPanel. */
     private function ensure(): void
     {
         if (self::$ensured) return;
@@ -85,7 +85,7 @@ final class PortfolioRepository
         if (!is_array($value)) throw new \InvalidArgumentException('La cartera debe ser una lista de cuentas Comerciales.');
         $ids = [];
         foreach ($value as $id) {
-            if (!is_int($id) && !(is_string($id) && ctype_digit($id))) throw new \InvalidArgumentException('Cuenta Comercial no vÃ¡lida en la cartera.');
+            if (!is_int($id) && !(is_string($id) && ctype_digit($id))) throw new \InvalidArgumentException('Cuenta Comercial no válida en la cartera.');
             if ((int)$id > 0) $ids[(int)$id] = (int)$id;
         }
         if (count($ids) > self::MAX_SELLERS) {
@@ -95,7 +95,7 @@ final class PortfolioRepository
     }
 
     /**
-     * CÃ³digos de vendedor que la cuenta puede ver; null = sin restricciÃ³n por vendedor.
+     * Códigos de vendedor que la cuenta puede ver; null = sin restricción por vendedor.
      * @return list<int>|null
      */
     public static function sellerScope(PDO $db, array $admin): ?array

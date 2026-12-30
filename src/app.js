@@ -16,6 +16,7 @@ import { renderPlanningInbox } from "./views/planning-inbox.js";
 import { MAINTENANCE_EDIT_ROLES, renderMaintenance, renderMaintenanceDetail, renderMaintenanceForm } from "./views/maintenance.js";
 import { renderControlDashboard, renderFuelImportForm, renderTollImportForm } from "./views/control-dashboard.js";
 import { renderInventory } from "./views/inventory.js";
+import { renderCommercialManagement } from "./views/commercial-management.js";
 import { apiUrl, setCsrfToken, csrfToken } from "./api-config.js";
 
 let inventoryFilters = { query: "", warehouse: "", page: 1 };
@@ -30,6 +31,7 @@ const routeViews = {
   users: renderUsers,
   vehicles: renderVehicles,
   drivers: renderDrivers,
+  "commercial-management": renderCommercialManagement,
   "commercial-dashboard": renderCommercialDashboard,
   "commercial-requests": renderRequests,
   "supply-dashboard": renderSupplyDashboard,
@@ -81,7 +83,9 @@ function renderApp() {
               ? "driver"
               : getState().activeRole === "Administrativo"
                 ? "users"
-                : "dashboard";
+                : getState().activeRole === "Gerencia Comercial"
+                  ? "commercial-management"
+                  : "dashboard";
     window.location.replace("#/" + fallback);
     return;
   }
@@ -547,7 +551,7 @@ async function handleSubmit(event) {
         return;
       }
       case "new-user": {
-        requireRole(["Gerencia", "Administrativo"]);
+        requireRole(userManagerRoles);
         const response = await apiFetch("/api/admin/users", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -602,7 +606,7 @@ async function handleSubmit(event) {
         return;
       }
       case "edit-user": {
-        requireRole(["Gerencia", "Administrativo"]);
+        requireRole(userManagerRoles);
         const id = form.dataset.userId;
         const response = await apiFetch(`/api/admin/users/${encodeURIComponent(id)}`, {
           method: "PUT",
@@ -624,7 +628,7 @@ async function handleSubmit(event) {
         return;
       }
       case "reset-user-password": {
-        requireRole(["Gerencia", "Administrativo"]);
+        requireRole(userManagerRoles);
         const id = form.dataset.userId;
         const response = await apiFetch(`/api/admin/users/${encodeURIComponent(id)}/password`, {
           method: "PUT",
@@ -898,11 +902,11 @@ async function loadUsers() {
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || "No se pudieron cargar las cuentas.");
     setAdminUsers(payload.users || []);
-    if (currentRoute() === "users") renderApp();
+    if (usersRoutes.includes(currentRoute())) renderApp();
   } catch (error) {
     if (!getState().adminUsers.length) {
       setAdminUsersStatus("error");
-      if (currentRoute() === "users") renderApp();
+      if (usersRoutes.includes(currentRoute())) renderApp();
     }
     showToast(error.message);
   }
@@ -925,7 +929,7 @@ function handleAction(button, event) {
       openModal("Cambiar mi contraseña", renderChangePasswordForm(), "Se cerrarán todas tus sesiones activas.");
       break;
     case "new-user":
-      requireRole(["Gerencia", "Administrativo"]);
+      requireRole(userManagerRoles);
       openModal("Nueva cuenta", renderUserForm(), "El usuario iniciará con el correo como usuario.");
       break;
     case "bulk-import-users":
@@ -950,21 +954,21 @@ function handleAction(button, event) {
       break;
     }
     case "edit-user": {
-      requireRole(["Gerencia", "Administrativo"]);
+      requireRole(userManagerRoles);
       const user = getState().adminUsers.find((item) => String(item.id) === String(id));
       if (!user) { showToast("Usuario no encontrado."); break; }
       openModal("Editar cuenta", renderUserForm(user), "Correo, nombre, rol y estado.");
       break;
     }
     case "reset-user-password": {
-      requireRole(["Gerencia", "Administrativo"]);
+      requireRole(userManagerRoles);
       const user = getState().adminUsers.find((item) => String(item.id) === String(id));
       if (!user) { showToast("Usuario no encontrado."); break; }
       openModal("Restablecer contraseña", renderResetUserPasswordForm(user), "Se cerrarán las sesiones del usuario.");
       break;
     }
     case "deactivate-user": {
-      requireRole(["Gerencia", "Administrativo"]);
+      requireRole(userManagerRoles);
       if (!confirm("¿Dar de baja esta cuenta? La sesión activa será cerrada.")) break;
       apiFetch(`/api/admin/users/${encodeURIComponent(id)}`, { method: "DELETE" })
         .then(async (response) => {
@@ -1429,7 +1433,7 @@ window.addEventListener("hashchange", renderApp);
 window.addEventListener("hashchange", () => {
   if (mustChangePassword()) return;
   if (currentRoute() === "audit" && adminSession && !isPreview) loadImports();
-  if (currentRoute() === "users" && adminSession && !isPreview) loadUsers();
+  if (usersRoutes.includes(currentRoute()) && adminSession && !isPreview) loadUsers();
   if (!loggingOut && !restoring) loadGpsOdometers();
 });
 
@@ -1683,14 +1687,18 @@ document.addEventListener("visibilitychange", () => {
 let saveTimer = null;
 let restoring = true;
 // Deben coincidir con los roles de PUT /api/estado y GET /api/autopistas|combustible en api/routes/api.php.
-const stateWriterRoles = ["Gerencia", "Logística", "Administrativo"];
+const stateWriterRoles = ["Gerencia", "Logística", "Administrativo", "Gerencia Comercial"];
 const fleetCostRoles = ["Gerencia", "Administrativo"];
 // Deben coincidir con GET /api/notas-pendientes, /api/stock y /api/oc en api/routes/api.php.
-const salesReaderRoles = ["Administrador", "Gerencia", "Comercial", "Abastecimiento", "Administrativo"];
-// Administrativo actúa como Comercial sobre su cartera asignada.
-const commercialRoles = ["Comercial", "Gerencia", "Administrativo"];
-const stockReaderRoles = ["Administrador", "Gerencia", "Abastecimiento", "Comercial", "Logística"];
-const ocReaderRoles = ["Administrador", "Gerencia", "Abastecimiento", "Comercial", "Logística"];
+const salesReaderRoles = ["Administrador", "Gerencia", "Comercial", "Abastecimiento", "Administrativo", "Gerencia Comercial"];
+// Administrativo actúa como Comercial sobre su cartera asignada; Gerencia Comercial, sobre todo el equipo.
+const commercialRoles = ["Comercial", "Gerencia", "Administrativo", "Gerencia Comercial"];
+// Deben coincidir con /api/admin/users en UserAdminController::MANAGER_ROLES.
+const userManagerRoles = ["Gerencia", "Administrativo", "Gerencia Comercial"];
+// Vistas que muestran cuentas y deben pedir la lista al servidor.
+const usersRoutes = ["users", "commercial-management"];
+const stockReaderRoles = ["Administrador", "Gerencia", "Abastecimiento", "Comercial", "Logística", "Gerencia Comercial"];
+const ocReaderRoles = ["Administrador", "Gerencia", "Abastecimiento", "Comercial", "Logística", "Gerencia Comercial"];
 // La API autoriza por el rol de la cuenta, no por la vista activa.
 const apiRole = () => adminSession?.role || getState().activeRole;
 // Toda solicitud nueva se envía sola al servidor, que asigna el ID definitivo y evita choques entre terminales.
@@ -1832,7 +1840,7 @@ async function restoreAdminApp(admin, expiresInSeconds) {
   setActiveSellerCode(admin.role === "Comercial" && Number.isInteger(admin.sellerCode) ? admin.sellerCode : null);
   setPortfolioSellers(admin.role === "Administrativo" ? admin.portfolio : []);
   if (typeof admin.role === "string" && [
-    "Administrador", "Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo",
+    "Administrador", "Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo", "Gerencia Comercial",
   ].includes(admin.role)) {
     setActiveRole(admin.role);
   }
@@ -1842,6 +1850,8 @@ async function restoreAdminApp(admin, expiresInSeconds) {
     window.location.hash = "/supply-dashboard";
   } else if (getState().activeRole === "Logística" && (!window.location.hash || ["dashboard", "control-dashboard", "maintenance"].includes(currentRoute()))) {
     window.location.hash = "/planning-inbox";
+  } else if (getState().activeRole === "Gerencia Comercial" && (!window.location.hash || currentRoute() === "dashboard")) {
+    window.location.hash = "/commercial-management";
   }
   restoring = true;
   try {
@@ -1869,7 +1879,7 @@ async function restoreAdminApp(admin, expiresInSeconds) {
     loadFuel();
   }
   loadGpsOdometers();
-  if (currentRoute() === "users") loadUsers();
+  if (usersRoutes.includes(currentRoute())) loadUsers();
 }
 
 async function initializeAdminApp() {
@@ -1877,7 +1887,7 @@ async function initializeAdminApp() {
     const previewParams = new URLSearchParams(window.location.search);
     const previewRole = previewParams.get("role");
     const previewUser = previewParams.get("user");
-    const allowedPreviewRoles = ["Administrador", "Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo"];
+    const allowedPreviewRoles = ["Administrador", "Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo", "Gerencia Comercial"];
     adminSession = { username: previewUser || "Vista previa", preview: true };
     setAdminUsersStatus("preview");
     setActiveUserName(adminSession.username);
