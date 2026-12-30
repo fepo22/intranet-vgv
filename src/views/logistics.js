@@ -113,7 +113,7 @@ export function renderAssignments() {
       <td>${driver ? `${escapeHtml(driver.name)}<small class="cell-subtitle">${escapeHtml(driver.rut)}</small>` : '<span class="muted">Sin conductor</span>'}</td>
       <td>${plan.requestIds.length} solicitudes · ${plan.guideIds.length} guías</td>
       <td>${latest ? `<span>${escapeHtml(latest.date)}</span><small class="cell-subtitle">${escapeHtml(latest.user)}</small>` : '<span class="muted">Sin historial</span>'}</td>
-      <td>${canEdit ? `<button class="button button--small button--secondary" data-action="assign-plan" data-id="${plan.id}">${plan.vehicleId ? "Cambiar recursos" : "Asignar recursos"}</button>` : '<span class="muted">Solo consulta</span>'}</td>
+      <td>${canEdit && plan.status !== "Anulada" ? `<button class="button button--small button--secondary" data-action="assign-plan" data-id="${plan.id}">${plan.vehicleId ? "Cambiar recursos" : "Asignar recursos"}</button>` : plan.status === "Anulada" ? badge("Anulada") : '<span class="muted">Solo consulta</span>'}</td>
     </tr>`;
   });
   const history = state.plans.flatMap((plan) => plan.history.map((entry) => ({ ...entry, planId: plan.id })))
@@ -189,7 +189,7 @@ export function renderStops() {
 
 export function renderStopForm(planId = "") {
   const state = getState();
-  const plans = state.plans.map((plan) => `<option value="${plan.id}" ${plan.id === planId ? "selected" : ""}>${escapeHtml(plan.id)} · ${escapeHtml(plan.name)}</option>`).join("");
+  const plans = state.plans.filter((plan) => plan.status !== "Anulada").map((plan) => `<option value="${plan.id}" ${plan.id === planId ? "selected" : ""}>${escapeHtml(plan.id)} · ${escapeHtml(plan.name)}</option>`).join("");
   return `
     <form class="stack-form" data-form="stop">
       <div class="form-grid">

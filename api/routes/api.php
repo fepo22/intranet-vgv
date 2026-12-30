@@ -99,6 +99,11 @@ final class ApiRouter
             Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo']);
             (new StateController())->put($db, $admin);
         }
+        if ($path === '/api/estado/solicitudes' && $method === 'POST') {
+            Auth::requireCsrf($db, $admin);
+            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento']);
+            (new StateController())->appendRequest($db, $admin);
+        }
         if ($path === '/api/stock' && $method === 'GET') {
             Auth::requireRole($admin, ['Gerencia', 'Abastecimiento', 'Comercial', 'Logística']);
             (new StagingController())->stock($db, $admin);

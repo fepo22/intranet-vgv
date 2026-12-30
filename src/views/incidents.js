@@ -21,7 +21,7 @@ export function renderIncidents() {
 
 export function renderIncidentForm() {
   const state = getState();
-  const planOptions = state.plans.map((plan) => `<option value="${plan.id}">${escapeHtml(plan.id)} · ${escapeHtml(plan.name)}</option>`).join("");
+  const planOptions = state.plans.filter((plan) => plan.status !== "Anulada").map((plan) => `<option value="${plan.id}">${escapeHtml(plan.id)} · ${escapeHtml(plan.name)}</option>`).join("");
   const guideOptions = state.guides.map((guide) => `<option value="${guide.id}">${escapeHtml(guide.externalId)} · ${escapeHtml(guide.client)}</option>`).join("");
   return `
     <form class="stack-form" data-form="incident">

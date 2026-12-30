@@ -301,6 +301,32 @@ export function getState() {
   return state;
 }
 
+// La solicitud creada localmente se reemplaza por la versión con ID asignado por el servidor.
+export function applyServerRequest(localId, serverRequest, serverNextRequest) {
+  const index = state.requests.findIndex((item) => item.id === localId);
+  if (index >= 0) state.requests[index] = serverRequest;
+  else state.requests.unshift(serverRequest);
+  state.audit.forEach((entry) => { if (entry.entity === localId) entry.entity = serverRequest.id; });
+  if (Number.isInteger(serverNextRequest)) nextRequest = Math.max(nextRequest, serverNextRequest);
+  return serverRequest;
+}
+
+export function discardLocalRequest(requestId) {
+  state.requests = state.requests.filter((item) => item.id !== requestId);
+  state.audit = state.audit.filter((entry) => entry.entity !== requestId);
+}
+
+// Incorpora solicitudes creadas desde otras cuentas sin pisar cambios locales.
+export function mergeRemoteRequests(snapshot) {
+  const remote = snapshot?.collections?.requests;
+  if (!Array.isArray(remote)) return 0;
+  const known = new Set(state.requests.map((item) => item.id));
+  const added = remote.filter((item) => item?.id && !known.has(item.id));
+  if (added.length) state.requests = [...added, ...state.requests];
+  nextRequest = Math.max(nextRequest, Number(snapshot.counters?.nextRequest) || 0);
+  return added.length;
+}
+
 export function getActiveUserName() {
   return state.activeUserName || state.users.find((item) => item.roles.includes(state.activeRole))?.name || state.activeRole;
 }
@@ -620,6 +646,93 @@ export function assignPlanResources(planId, vehicleId, driverId, reason, user) {
     if (item.id === driver.id) item.assignment = plan.id;
   });
   logEvent(user, "Asignó recursos a planificación completa", plan.id, `${historyItem.oldVehicle} / ${historyItem.oldDriver} → ${vehicle.plate} / ${driver.name}`);
+  return plan;
+}
+
+export function isPlanEditable(plan) {
+  return Boolean(plan) && plan.status !== "Cerrada" && plan.status !== "Anulada";
+}
+
+function releaseRequestFromPlan(request) {
+  request.planId = "";
+  request.guideId = "";
+  if (request.type === "Abastecimiento") {
+    request.status = "Pendiente de definición";
+  } else if (!request.validation) {
+    request.status = "Pendiente de validación";
+  } else {
+    const totalAvailable = request.lines.reduce((sum, line) => sum + (Number(line.available) || 0), 0);
+    const fullyAvailable = request.lines.every((line) => line.available === line.requested);
+    request.status = totalAvailable === 0 ? "Sin disponibilidad" : fullyAvailable ? "Validada" : "Validada parcialmente";
+  }
+}
+
+export function updatePlan(planId, input, user) {
+  const plan = getPlan(planId);
+  if (!isPlanEditable(plan)) throw new Error("Solo se editan planificaciones vigentes (no cerradas ni anuladas).");
+  if (!input.date) throw new Error("Indica la fecha programada.");
+  if (!input.reason?.trim()) throw new Error("Indica el motivo de la edición.");
+  const selected = new Set(input.requestIds);
+  if (!selected.size) throw new Error("La planificación debe conservar al menos una solicitud. Para eliminarla completa, usa Dar de baja.");
+  const removed = plan.requestIds.filter((id) => !selected.has(id)).map(getRequest).filter(Boolean);
+  if (removed.some((request) => request.guideId)) throw new Error("No se puede quitar una solicitud con guía incorporada.");
+  const added = [...selected].filter((id) => !plan.requestIds.includes(id)).map(getRequest);
+  if (added.some((request) => !canPlanRequest(request))) throw new Error("Solo se agregan solicitudes elegibles que aún no estén planificadas.");
+
+  const changes = [];
+  const name = input.name?.trim() || plan.name;
+  if (name !== plan.name) changes.push(`nombre: ${plan.name} → ${name}`);
+  if (input.date !== plan.date) changes.push(`fecha: ${plan.date} → ${input.date}`);
+  removed.forEach((request) => {
+    releaseRequestFromPlan(request);
+    logEvent(user, "Quitó solicitud de planificación", request.id, `${plan.id} · ${input.reason.trim()}`);
+  });
+  added.forEach((request) => {
+    request.planId = plan.id;
+    request.status = "Planificada";
+    logEvent(user, "Incorporó solicitud a planificación", request.id, `${plan.id} · ${request.type} · ${request.originArea}`);
+  });
+  if (removed.length) changes.push(`quitadas: ${removed.map((request) => request.id).join(", ")}`);
+  if (added.length) changes.push(`agregadas: ${added.map((request) => request.id).join(", ")}`);
+  if (!changes.length) throw new Error("No hay cambios para guardar.");
+  plan.name = name;
+  plan.date = input.date;
+  plan.requestIds = plan.requestIds.filter((id) => selected.has(id)).concat(added.map((request) => request.id));
+  if (!plan.edits) plan.edits = [];
+  plan.edits.unshift({ date: nowLabel(), user, reason: input.reason.trim(), changes });
+  logEvent(user, "Editó planificación", plan.id, `${changes.join(" · ")} · Motivo: ${input.reason.trim()}`);
+  return plan;
+}
+
+export function cancelPlan(planId, reason, user) {
+  const plan = getPlan(planId);
+  if (!isPlanEditable(plan)) throw new Error("Solo se dan de baja planificaciones vigentes (no cerradas ni anuladas).");
+  if (!reason?.trim()) throw new Error("Indica el motivo de la baja.");
+  const guides = plan.guideIds.map(getGuide).filter(Boolean);
+  if (guides.some((guide) => guide.delivery)) {
+    throw new Error("La planificación tiene entregas registradas; no se puede dar de baja.");
+  }
+  const guideIds = new Set(plan.guideIds);
+  state.guides = state.guides.filter((guide) => !guideIds.has(guide.id));
+  state.stops = state.stops.filter((stop) => stop.planId !== plan.id);
+  const requestIds = [...plan.requestIds];
+  requestIds.map(getRequest).filter(Boolean).forEach(releaseRequestFromPlan);
+  state.vehicles.forEach((item) => { if (item.assignment === plan.id) item.assignment = ""; });
+  state.drivers.forEach((item) => { if (item.assignment === plan.id) item.assignment = ""; });
+  plan.cancellation = {
+    date: nowLabel(),
+    user,
+    reason: reason.trim(),
+    releasedRequestIds: requestIds,
+    removedGuides: guides.map((guide) => guide.externalId)
+  };
+  plan.status = "Anulada";
+  plan.requestIds = [];
+  plan.guideIds = [];
+  plan.stops = [];
+  plan.vehicleId = "";
+  plan.driverId = "";
+  logEvent(user, "Dio de baja planificación", plan.id, `${requestIds.length} solicitud(es) liberadas${guides.length ? ` · guías retiradas: ${plan.cancellation.removedGuides.join(", ")}` : ""} · Motivo: ${reason.trim()}`);
   return plan;
 }
 

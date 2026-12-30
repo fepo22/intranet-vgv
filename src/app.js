@@ -1,11 +1,11 @@
-import { getState, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setActiveSellerCode, setAdminUsers, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, setTollRecords, setFuelRecords, setVehicleGpsOdometers, setVehicleGpsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp, importTollRecords } from "./data/store.js";
+import { getState, applyServerRequest, discardLocalRequest, mergeRemoteRequests, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setActiveSellerCode, setAdminUsers, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, setTollRecords, setFuelRecords, setVehicleGpsOdometers, setVehicleGpsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, updatePlan, cancelPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp, importTollRecords } from "./data/store.js";
 import { renderShell, routesForRole, toggleNavGroup, moveNavItem, resetNavOrder } from "./components/layout.js";
 import { escapeHtml } from "./components/ui.js";
 import { renderDashboard, renderCommercialDashboard, renderSupplyDashboard, renderAgingDetail, agingTitle, agingCsv } from "./views/dashboard.js";
 import { renderBulkUserImportForm, renderDrivers, renderUsers, renderVehicles, renderUserForm, renderResetUserPasswordForm, renderChangePasswordForm } from "./views/master-data.js";
 import { renderFollowUpForm, renderQuotationDetail, renderRequestDetail, renderRequestForm, renderRequests, renderSalesNoteDetail, requestLineRow } from "./views/requests.js";
 import { renderAssignmentForm, renderAssignments, renderPickupForm, renderRequestPrint, renderStopForm, renderStops, renderValidation, renderValidationForm } from "./views/logistics.js";
-import { guideRequestOption, renderGuideDetail, renderGuideForm, renderGuides, renderPlanDetail, renderPlanForm, renderPlans, renderReopenGuideForm } from "./views/plans-guides.js";
+import { guideRequestOption, renderGuideDetail, renderGuideForm, renderGuides, renderPlanDetail, renderPlanForm, renderPlanEditForm, renderPlanCancelForm, renderPlans, renderReopenGuideForm } from "./views/plans-guides.js";
 import { renderDeliveryForm, renderDriverView } from "./views/driver.js";
 import { renderDeliveries, renderResolveCaseForm } from "./views/deliveries.js";
 import { renderIncidentForm, renderIncidents } from "./views/incidents.js";
@@ -74,7 +74,7 @@ function renderApp() {
       : getState().activeRole === "Abastecimiento"
         ? "supply-dashboard"
         : getState().activeRole === "Logística"
-          ? "control-dashboard"
+          ? "planning-inbox"
           : getState().activeRole === "Facturación"
             ? "guides"
             : getState().activeRole === "Conductor"
@@ -626,7 +626,7 @@ async function handleSubmit(event) {
         requireRole(["Comercial", "Gerencia"]);
         const codes = data.getAll("productCode[]");
         const quantities = data.getAll("quantity[]");
-        const request = createRequest({
+        const request = await persistNewRequest(createRequest({
           nvId: data.get("nvId"),
           seller: data.get("seller"),
           requiredDate: data.get("requiredDate"),
@@ -634,9 +634,11 @@ async function handleSubmit(event) {
           notes: data.get("notes"),
           createdBy: getActiveUserName(),
           lines: codes.map((code, index) => ({ code, quantity: Number(quantities[index]) }))
-        });
+        }));
         closeModal();
-        showToast(`Solicitud ${request.id} creada en memoria.`);
+        showToast(isPreview
+          ? `Solicitud ${request.id} creada en memoria (vista previa).`
+          : `Solicitud ${request.id} enviada a Logística para validación.`);
         return;
       }
       case "supply-request": {
@@ -644,7 +646,7 @@ async function handleSubmit(event) {
         const products = data.getAll("product[]");
         const quantities = data.getAll("quantity[]");
         const units = data.getAll("unit[]");
-        const request = createSupplyRequest({
+        const request = await persistNewRequest(createSupplyRequest({
           purchaseOrderId: data.get("purchaseOrderId"),
           supplyType: data.get("supplyType"),
           operationType: data.get("operationType"),
@@ -657,7 +659,7 @@ async function handleSubmit(event) {
             quantity: Number(quantities[index]),
             unit: units[index]
           }))
-        }, getActiveUserName());
+        }, getActiveUserName()));
         closeModal();
         navigate("supply-requests");
         showToast(`Solicitud de abastecimiento ${request.id} creada.`);
@@ -690,6 +692,27 @@ async function handleSubmit(event) {
         closeModal();
         navigate("plans");
         showToast(`Planificación ${plan.id} creada; asigna recursos antes de incorporar guías.`);
+        return;
+      }
+      case "plan-edit": {
+        requireRole(["Logística", "Gerencia"]);
+        const plan = updatePlan(form.dataset.planId, {
+          name: data.get("name"),
+          date: data.get("date"),
+          requestIds: [...new Set(data.getAll("requestIds"))],
+          reason: data.get("reason")
+        }, getActiveUserName());
+        closeModal();
+        navigate("plans");
+        showToast(`Planificación ${plan.id} actualizada.`);
+        return;
+      }
+      case "plan-cancel": {
+        requireRole(["Logística", "Gerencia"]);
+        const plan = cancelPlan(form.dataset.planId, data.get("reason"), getActiveUserName());
+        closeModal();
+        navigate("plans");
+        showToast(`Planificación ${plan.id} dada de baja; ${plan.cancellation.releasedRequestIds.length} solicitud(es) volvieron a la bandeja.`);
         return;
       }
       case "assignment": {
@@ -1054,6 +1077,14 @@ function handleAction(button, event) {
     case "assign-plan":
       requireRole(["Logística", "Gerencia"]);
       openModal("Asignación de recursos", renderAssignmentForm(id), "Camión y conductor a nivel de planificación");
+      break;
+    case "edit-plan":
+      requireRole(["Logística", "Gerencia"]);
+      openModal("Editar planificación", renderPlanEditForm(id), "Nombre, fecha y solicitudes incluidas");
+      break;
+    case "cancel-plan":
+      requireRole(["Logística", "Gerencia"]);
+      openModal("Dar de baja planificación", renderPlanCancelForm(id), "Libera solicitudes y recursos");
       break;
     case "go-plans":
       navigate("plans");
@@ -1525,13 +1556,51 @@ let saveTimer = null;
 let restoring = true;
 // Deben coincidir con los roles de PUT /api/estado y GET /api/autopistas|combustible en api/routes/api.php.
 const stateWriterRoles = ["Gerencia", "Logística", "Administrativo"];
-const fleetCostRoles = ["Gerencia", "Logística", "Administrativo"];
+const fleetCostRoles = ["Gerencia", "Administrativo"];
 // Deben coincidir con GET /api/notas-pendientes, /api/stock y /api/oc en api/routes/api.php.
 const salesReaderRoles = ["Administrador", "Gerencia", "Comercial", "Abastecimiento"];
 const stockReaderRoles = ["Administrador", "Gerencia", "Abastecimiento", "Comercial", "Logística"];
 const ocReaderRoles = ["Administrador", "Gerencia", "Abastecimiento", "Comercial"];
 // La API autoriza por el rol de la cuenta, no por la vista activa.
 const apiRole = () => adminSession?.role || getState().activeRole;
+// Comercial y Abastecimiento no reescriben el estado completo: envían solo la solicitud nueva.
+async function persistNewRequest(request) {
+  if (isPreview || !adminSession || stateWriterRoles.includes(getState().activeRole)) return request;
+  try {
+    const response = await apiFetch("/api/estado/solicitudes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.request) throw new Error(payload.error || "No se pudo enviar la solicitud a Logística.");
+    return applyServerRequest(request.id, payload.request, payload.nextRequest);
+  } catch (error) {
+    discardLocalRequest(request.id);
+    throw new Error(error.message === "Failed to fetch" ? "No hay conexión con el servidor; la solicitud no se envió." : error.message);
+  }
+}
+
+const requestInboxRoutes = ["planning-inbox", "validation", "commercial-requests", "supply-requests", "plans"];
+async function refreshRemoteRequests() {
+  if (isPreview || restoring || !adminSession || mustChangePassword() || loggingOut) return;
+  if (!stateWriterRoles.includes(getState().activeRole)) return;
+  try {
+    const response = await apiFetch("/api/estado");
+    if (!response.ok) return;
+    const added = mergeRemoteRequests(await response.json());
+    if (added && !document.getElementById("modal-root")?.hasChildNodes()) {
+      showToast(`${added} solicitud(es) nueva(s) recibida(s).`);
+    }
+  } catch {
+    // Reintenta en el siguiente ciclo.
+  }
+}
+window.setInterval(refreshRemoteRequests, 60 * 1000);
+window.addEventListener("hashchange", () => {
+  if (requestInboxRoutes.includes(currentRoute())) refreshRemoteRequests();
+});
+
 function scheduleSave() {
   if (isPreview || restoring || !adminSession || mustChangePassword() || loggingOut) return;
   if (!stateWriterRoles.includes(getState().activeRole)) return;
@@ -1578,8 +1647,8 @@ async function restoreAdminApp(admin, expiresInSeconds) {
     window.location.hash = "/commercial-dashboard";
   } else if (getState().activeRole === "Abastecimiento" && (!window.location.hash || currentRoute() === "dashboard")) {
     window.location.hash = "/supply-dashboard";
-  } else if (getState().activeRole === "Logística" && (!window.location.hash || currentRoute() === "dashboard")) {
-    window.location.hash = "/control-dashboard";
+  } else if (getState().activeRole === "Logística" && (!window.location.hash || ["dashboard", "control-dashboard", "maintenance"].includes(currentRoute()))) {
+    window.location.hash = "/planning-inbox";
   }
   restoring = true;
   try {

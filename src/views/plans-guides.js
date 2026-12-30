@@ -1,4 +1,4 @@
-import { getState, canPlanRequest } from "../data/store.js";
+import { getState, canPlanRequest, isPlanEditable } from "../data/store.js";
 import { badge, button, dataTable, notice, pageHeading, searchBar, sectionHeader, escapeHtml } from "../components/ui.js";
 
 export function renderPlans() {
@@ -16,7 +16,7 @@ export function renderPlans() {
       <td>${plan.guideIds.length} guías</td>
       <td>${vehicle ? `<span class="plate">${escapeHtml(vehicle.plate)}</span><small class="cell-subtitle">${escapeHtml(driver?.name || "Sin conductor")}</small>` : '<span class="muted">Recursos por asignar</span>'}</td>
       <td>${badge(plan.status)}</td>
-      <td><div class="table-actions"><button class="button button--small button--secondary" data-action="view-plan" data-id="${plan.id}">Detalle</button>${canEdit && (!plan.vehicleId || !plan.driverId) ? `<button class="button button--small button--primary" data-action="assign-plan" data-id="${plan.id}">Asignar</button>` : ""}</div></td>
+      <td><div class="table-actions"><button class="button button--small button--secondary" data-action="view-plan" data-id="${plan.id}">Detalle</button>${canEdit && isPlanEditable(plan) && (!plan.vehicleId || !plan.driverId) ? `<button class="button button--small button--primary" data-action="assign-plan" data-id="${plan.id}">Asignar</button>` : ""}${canEdit && isPlanEditable(plan) ? `<button class="button button--small button--secondary" data-action="edit-plan" data-id="${plan.id}">Editar</button><button class="button button--small button--secondary" data-action="cancel-plan" data-id="${plan.id}">Dar de baja</button>` : ""}</div></td>
     </tr>`;
   });
   return `
@@ -100,10 +100,63 @@ export function renderPlanDetail(planId) {
     </div>
     <div class="detail-section">
       <h3>Historial de recursos</h3>
-      ${plan.history.length ? `<div class="timeline">${plan.history.map((item) => `<div class="timeline-item"><span class="timeline-item__dot"></span><div><small>${escapeHtml(item.date)} · ${escapeHtml(item.user)}</small><strong>${escapeHtml(item.oldVehicle)} / ${escapeHtml(item.oldDriver)} → ${escapeHtml(item.newVehicle)} / ${escapeHtml(item.newDriver)}</strong><p>${escapeHtml(item.reason)}</p></div></div>`).join("")}</div>` : '<p class="muted">Sin cambios registrados.</p>'}
+      ${plan.history?.length ? `<div class="timeline">${plan.history.map((item) => `<div class="timeline-item"><span class="timeline-item__dot"></span><div><small>${escapeHtml(item.date)} · ${escapeHtml(item.user)}</small><strong>${escapeHtml(item.oldVehicle)} / ${escapeHtml(item.oldDriver)} → ${escapeHtml(item.newVehicle)} / ${escapeHtml(item.newDriver)}</strong><p>${escapeHtml(item.reason)}</p></div></div>`).join("")}</div>` : '<p class="muted">Sin cambios registrados.</p>'}
     </div>
-    ${rolesCanEdit ? `<div class="detail-actions"><button class="button button--secondary" data-action="assign-plan" data-id="${plan.id}">${plan.vehicleId ? "Cambiar recursos" : "Asignar recursos"}</button><button class="button button--secondary" data-action="add-stop" data-id="${plan.id}">Agregar punto</button></div>` : ""}
+    ${plan.cancellation ? `<div class="detail-section"><h3>Baja</h3><p><strong>${escapeHtml(plan.cancellation.date)} · ${escapeHtml(plan.cancellation.user)}</strong></p><p>${escapeHtml(plan.cancellation.reason)}</p><small class="muted">Solicitudes liberadas: ${escapeHtml(plan.cancellation.releasedRequestIds.join(", ") || "—")}${plan.cancellation.removedGuides.length ? ` · Guías retiradas: ${escapeHtml(plan.cancellation.removedGuides.join(", "))}` : ""}</small></div>` : ""}
+    ${plan.edits?.length ? `<div class="detail-section"><h3>Ediciones</h3><div class="timeline">${plan.edits.map((item) => `<div class="timeline-item"><span class="timeline-item__dot"></span><div><small>${escapeHtml(item.date)} · ${escapeHtml(item.user)}</small><strong>${escapeHtml(item.changes.join(" · "))}</strong><p>${escapeHtml(item.reason)}</p></div></div>`).join("")}</div></div>` : ""}
+    ${rolesCanEdit && isPlanEditable(plan) ? `<div class="detail-actions"><button class="button button--secondary" data-action="assign-plan" data-id="${plan.id}">${plan.vehicleId ? "Cambiar recursos" : "Asignar recursos"}</button><button class="button button--secondary" data-action="add-stop" data-id="${plan.id}">Agregar punto</button><button class="button button--secondary" data-action="edit-plan" data-id="${plan.id}">Editar planificación</button><button class="button button--secondary" data-action="cancel-plan" data-id="${plan.id}">Dar de baja</button></div>` : ""}
     <p class="form-note">El cambio de recursos aplica a todas las guías. Los datos que Compudata registró por guía se conservan como antecedente y no se reescriben aquí.</p>
+  `;
+}
+
+export function renderPlanEditForm(planId) {
+  const state = getState();
+  const plan = state.plans.find((item) => item.id === planId);
+  if (!isPlanEditable(plan)) return `<div class="empty-state">La planificación no se puede editar.</div>`;
+  const requestRow = (request, checked) => `<label class="selectable-row">
+    <input type="checkbox" name="requestIds" value="${escapeHtml(request.id)}" ${checked ? "checked" : ""} ${request.guideId ? "checked disabled" : ""}>
+    ${request.guideId ? `<input type="hidden" name="requestIds" value="${escapeHtml(request.id)}">` : ""}
+    <span class="selectable-row__body">
+      <strong>${escapeHtml(request.id)} · ${escapeHtml(request.type || "Comercial")}</strong>
+      <small>${request.type === "Abastecimiento" ? `${escapeHtml(request.originLocation)} → ${escapeHtml(request.destination)}` : `${escapeHtml(request.nvId)} · ${escapeHtml(request.client)} · ${escapeHtml(request.destination || "—")}`}</small>
+      <small>${request.lines.map((line) => `${escapeHtml(line.product)} ${line.requested}${line.unit ? ` ${escapeHtml(line.unit)}` : ""}`).join(" · ")}</small>
+    </span>
+    ${request.guideId ? badge("Con guía · no se puede quitar", "warning") : badge(checked ? "En la planificación" : "Disponible", checked ? "positive" : "neutral")}
+  </label>`;
+  const current = plan.requestIds.map((id) => state.requests.find((request) => request.id === id)).filter(Boolean);
+  const eligible = state.requests.filter(canPlanRequest);
+  return `
+    <form class="stack-form" data-form="plan-edit" data-plan-id="${escapeHtml(plan.id)}">
+      <div class="form-context"><span class="context-id">${escapeHtml(plan.id)}</span><strong>${escapeHtml(plan.name)}</strong><small>${badge(plan.status)}</small></div>
+      <div class="form-grid">
+        <label class="field field--full"><span>Nombre de recorrido</span><input name="name" value="${escapeHtml(plan.name)}"></label>
+        <label class="field"><span>Fecha programada</span><input type="date" name="date" value="${escapeHtml(plan.date)}" required></label>
+      </div>
+      <div class="field"><span>Solicitudes de la planificación</span><small>Desmarca para devolver una solicitud a la bandeja de planificación.</small></div>
+      <div class="selectable-list">${current.map((request) => requestRow(request, true)).join("")}</div>
+      ${eligible.length ? `<div class="field"><span>Agregar solicitudes disponibles</span></div><div class="selectable-list">${eligible.map((request) => requestRow(request, false)).join("")}</div>` : ""}
+      <label class="field field--full"><span>Motivo de la edición (obligatorio)</span><input name="reason" required placeholder="Ej. Ajuste de productos de prueba"></label>
+      <div class="modal-actions"><button class="button button--secondary" type="button" data-action="close-modal">Cancelar</button><button class="button button--primary" type="submit">Guardar cambios</button></div>
+    </form>
+  `;
+}
+
+export function renderPlanCancelForm(planId) {
+  const state = getState();
+  const plan = state.plans.find((item) => item.id === planId);
+  if (!isPlanEditable(plan)) return `<div class="empty-state">La planificación no se puede dar de baja.</div>`;
+  const guides = plan.guideIds.map((id) => state.guides.find((guide) => guide.id === id)).filter(Boolean);
+  const delivered = guides.filter((guide) => guide.delivery);
+  if (delivered.length) {
+    return notice("No se puede dar de baja", `La planificación tiene entregas registradas (${delivered.map((guide) => guide.externalId).join(", ")}). Gestiona el caso desde Entregas y revisión.`, "warning");
+  }
+  return `
+    <form class="stack-form" data-form="plan-cancel" data-plan-id="${escapeHtml(plan.id)}">
+      <div class="form-context"><span class="context-id">${escapeHtml(plan.id)}</span><strong>${escapeHtml(plan.name)}</strong><small>${plan.requestIds.length} solicitud(es) · ${guides.length} guía(s)</small></div>
+      <div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>Efectos de la baja</strong><p>Las solicitudes vuelven a la bandeja de planificación, se liberan camión y conductor, y se retiran los puntos del recorrido${guides.length ? ` y las referencias de guía (${guides.map((guide) => escapeHtml(guide.externalId)).join(", ")})` : ""}. La planificación queda como Anulada en el historial.</p></div></div>
+      <label class="field field--full"><span>Motivo de la baja (obligatorio)</span><input name="reason" required placeholder="Ej. Planificación de prueba"></label>
+      <div class="modal-actions"><button class="button button--secondary" type="button" data-action="close-modal">Cancelar</button><button class="button button--primary" type="submit">Dar de baja</button></div>
+    </form>
   `;
 }
 

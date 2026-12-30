@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Vgv\Intranet\Controllers;
 
 use PDO;
+use Vgv\Intranet\Repositories\StagingRepository;
 use Vgv\Intranet\Support\AuditLog;
 use Vgv\Intranet\Support\JsonResponse;
 
@@ -26,12 +27,26 @@ final class StateController
                 }
             }
             $scopedNvIds = array_fill_keys(array_map(static fn(array $note): string => (string)$note['id'], $scopedNotes), true);
+            try {
+                foreach ($this->sellerNvIds($db, $admin) as $nvId) $scopedNvIds[$nvId] = true;
+            } catch (\Throwable $error) {
+                error_log('Estado comercial, notas de venta: ' . $error::class);
+            }
             $payload['salesNotes'] = $scopedNotes;
             $payload['requests'] = array_values(array_filter(
                 (array)($payload['requests'] ?? []),
                 static fn(array $request): bool =>
                     isset($scopedNvIds[(string)($request['nvId'] ?? '')])
             ));
+            if (is_array($payload['collections'] ?? null)) {
+                $payload['collections']['requests'] = array_values(array_filter(
+                    (array)($payload['collections']['requests'] ?? []),
+                    static fn($request): bool => is_array($request)
+                        && ($request['type'] ?? 'Comercial') === 'Comercial'
+                        && (isset($scopedNvIds[(string)($request['nvId'] ?? '')])
+                            || ($sellerCode !== null && (int)($request['sellerCode'] ?? -1) === $sellerCode))
+                ));
+            }
             $payload['users'] = array_values(array_filter(
                 (array)($payload['users'] ?? []),
                 static fn(array $user): bool => $sellerCode !== null && (int)($user['code'] ?? -1) === $sellerCode
@@ -56,13 +71,188 @@ final class StateController
     {
         $body = json_decode(file_get_contents('php://input') ?: '', true);
         if (!is_array($body) || array_is_list($body)) JsonResponse::error('El estado debe enviarse como un objeto JSON.', 400);
+        $db->beginTransaction();
+        try {
+            $stored = $this->lockState($db);
+            $body = self::mergeIncomingState($stored, $body);
+            $this->saveState($db, $body);
+            $db->commit();
+        } catch (\Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
+        }
+        AuditLog::record($db, (int)$admin['id'], 'state.update', ['bytes' => strlen((string)json_encode($body))]);
+        JsonResponse::send(['ok' => true]);
+    }
+
+    /** Agrega una solicitud sin reescribir el resto del estado (perfiles Comercial y Abastecimiento). */
+    public function appendRequest(PDO $db, array $admin): never
+    {
+        $raw = file_get_contents('php://input') ?: '';
+        if (strlen($raw) > 200000) JsonResponse::error('La solicitud es demasiado grande.', 413);
+        $body = json_decode($raw, true);
+        $request = is_array($body) ? ($body['request'] ?? null) : null;
+        if (!is_array($request) || array_is_list($request)) JsonResponse::error('La solicitud debe enviarse como un objeto JSON.', 400);
+        $sellerNvIds = null;
+        if (($admin['role'] ?? '') === 'Comercial') {
+            try {
+                $sellerNvIds = $this->sellerNvIds($db, $admin);
+            } catch (\Throwable $error) {
+                error_log('Solicitud comercial, notas de venta: ' . $error::class);
+                JsonResponse::error('No se pudieron verificar tus Notas de Venta. Intenta nuevamente.', 503);
+            }
+        }
+        $db->beginTransaction();
+        try {
+            $state = $this->lockState($db);
+            [$state, $saved] = self::withAppendedRequest($state, $request, $admin, $sellerNvIds);
+            $this->saveState($db, $state);
+            $db->commit();
+        } catch (\InvalidArgumentException $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            JsonResponse::error($error->getMessage(), 422);
+        } catch (\Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
+        }
+        AuditLog::record($db, (int)$admin['id'], 'request.create', ['id' => $saved['id'], 'type' => $saved['type']]);
+        JsonResponse::send(['request' => $saved, 'nextRequest' => (int)$state['counters']['nextRequest']]);
+    }
+
+    /**
+     * Valida y normaliza una solicitud nueva; el servidor asigna ID, estado y autor.
+     * @return array{0: array, 1: array}
+     */
+    public static function withAppendedRequest(array $state, array $request, array $admin, ?array $sellerNvIds): array
+    {
+        $role = (string)($admin['role'] ?? '');
+        $type = (string)($request['type'] ?? 'Comercial');
+        $allowed = [
+            'Comercial' => ['Comercial', 'Gerencia', 'Administrador'],
+            'Abastecimiento' => ['Abastecimiento', 'Gerencia', 'Administrador'],
+        ];
+        if (!isset($allowed[$type]) || !in_array($role, $allowed[$type], true)) {
+            throw new \InvalidArgumentException('Tu perfil no puede crear este tipo de solicitud.');
+        }
+        $nvId = trim((string)($request['nvId'] ?? ''));
+        if ($type === 'Comercial') {
+            if ($nvId === '') throw new \InvalidArgumentException('Selecciona una NV válida.');
+            if ($sellerNvIds !== null && !in_array($nvId, $sellerNvIds, true)) {
+                throw new \InvalidArgumentException('Solo puedes crear solicitudes para tus propias Notas de Venta.');
+            }
+        }
+        $lines = $request['lines'] ?? null;
+        if (!is_array($lines) || $lines === [] || !array_is_list($lines)) {
+            throw new \InvalidArgumentException('Agrega al menos un producto a la solicitud.');
+        }
+
+        $collections = is_array($state['collections'] ?? null) ? $state['collections'] : [];
+        $requests = is_array($collections['requests'] ?? null) ? $collections['requests'] : [];
+        $counters = is_array($state['counters'] ?? null) ? $state['counters'] : [];
+        $next = max(1, (int)($counters['nextRequest'] ?? 1));
+        foreach ($requests as $existing) {
+            if (preg_match('/^SOL-(\d+)$/', (string)($existing['id'] ?? ''), $match)) $next = max($next, (int)$match[1] + 1);
+        }
+
+        $cleanLines = [];
+        foreach ($lines as $index => $line) {
+            $product = trim((string)($line['product'] ?? ''));
+            $quantity = $line['requested'] ?? null;
+            if ($product === '') throw new \InvalidArgumentException('Cada producto debe tener nombre.');
+            if (!is_numeric($quantity) || (float)$quantity <= 0) throw new \InvalidArgumentException('Las cantidades deben ser mayores que cero.');
+            $clean = [
+                'id' => 'SL-' . $next . '-' . ($index + 1),
+                'product' => $product,
+                'code' => trim((string)($line['code'] ?? '')),
+                'requested' => (float)$quantity,
+                'unit' => trim((string)($line['unit'] ?? '')),
+            ];
+            if ($type === 'Comercial') $clean += ['available' => null, 'notAvailable' => null];
+            $cleanLines[] = $clean;
+        }
+
+        $fields = ['originArea', 'client', 'clientRut', 'seller', 'salesNoteSnapshot', 'sourceReferences', 'requiredDate',
+            'destination', 'notes', 'createdAt', 'createdOn', 'captureMode', 'purchaseOrderId', 'purchaseOrderNumber',
+            'purchaseOrderSnapshot', 'supplier', 'supplierRut', 'operationType', 'supplyType', 'originLocation'];
+        $saved = ['id' => 'SOL-' . $next, 'type' => $type];
+        foreach ($fields as $field) {
+            if (array_key_exists($field, $request)) $saved[$field] = $request[$field];
+        }
+        $saved['originArea'] = $type;
+        $saved['nvId'] = $type === 'Comercial' ? $nvId : '';
+        $saved['createdBy'] = trim((string)($admin['full_name'] ?? '')) ?: (string)($admin['username'] ?? $role);
+        if ($type === 'Comercial' && $role === 'Comercial' && ($admin['seller_code'] ?? null) !== null) {
+            $saved['sellerCode'] = (int)$admin['seller_code'];
+        }
+        $saved['status'] = $type === 'Comercial' ? 'Pendiente de validación' : 'Pendiente de definición';
+        $saved['planId'] = '';
+        $saved['guideId'] = '';
+        $saved['lines'] = $cleanLines;
+
+        array_unshift($requests, $saved);
+        $collections['requests'] = $requests;
+        $state['collections'] = $collections;
+        $counters['nextRequest'] = $next + 1;
+        $state['counters'] = $counters;
+        return [$state, $saved];
+    }
+
+    /**
+     * Un PUT completo puede venir de una pestaña que aún no conoce solicitudes creadas por Comercial o
+     * Abastecimiento; esas solicitudes se conservan y el contador nunca retrocede.
+     */
+    public static function mergeIncomingState(array $stored, array $incoming): array
+    {
+        $storedRequests = $stored['collections']['requests'] ?? null;
+        if (!is_array($storedRequests) || $storedRequests === []) return $incoming;
+        $incomingRequests = is_array($incoming['collections']['requests'] ?? null) ? $incoming['collections']['requests'] : [];
+        $known = [];
+        foreach ($incomingRequests as $request) $known[(string)($request['id'] ?? '')] = true;
+        $missing = array_values(array_filter(
+            $storedRequests,
+            static fn($request): bool => is_array($request) && !isset($known[(string)($request['id'] ?? '')])
+        ));
+        if ($missing !== []) {
+            if (!is_array($incoming['collections'] ?? null)) $incoming['collections'] = [];
+            $incoming['collections']['requests'] = array_merge($missing, $incomingRequests);
+        }
+        $storedNext = (int)($stored['counters']['nextRequest'] ?? 0);
+        if ($storedNext > (int)($incoming['counters']['nextRequest'] ?? 0)) {
+            if (!is_array($incoming['counters'] ?? null)) $incoming['counters'] = [];
+            $incoming['counters']['nextRequest'] = $storedNext;
+        }
+        return $incoming;
+    }
+
+    /** @return string[] */
+    private function sellerNvIds(PDO $db, array $admin): array
+    {
+        $sellerCode = $admin['seller_code'] !== null ? (int)$admin['seller_code'] : null;
+        if ($sellerCode === null) return [];
+        $notes = (new StagingRepository(reportsPdo($db)))->salesPending()['notes'] ?? [];
+        $ids = [];
+        foreach ($notes as $note) {
+            if ((int)($note['sellerCode'] ?? -1) === $sellerCode) $ids[] = (string)$note['id'];
+        }
+        return $ids;
+    }
+
+    private function lockState(PDO $db): array
+    {
+        $stmt = $db->prepare('SELECT payload FROM apptms_state WHERE id = 1 FOR UPDATE');
+        $stmt->execute();
+        $row = $stmt->fetch();
+        $payload = $row ? json_decode((string)$row['payload'], true) : [];
+        return is_array($payload) ? $payload : [];
+    }
+
+    private function saveState(PDO $db, array $state): void
+    {
         $stmt = $db->prepare(
             'INSERT INTO apptms_state (id, payload)
              VALUES (1, ?)
              ON DUPLICATE KEY UPDATE payload = VALUES(payload)'
         );
-        $stmt->execute([json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
-        AuditLog::record($db, (int)$admin['id'], 'state.update', ['bytes' => strlen((string)json_encode($body))]);
-        JsonResponse::send(['ok' => true]);
+        $stmt->execute([json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
     }
 }

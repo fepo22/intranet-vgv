@@ -446,7 +446,7 @@ export function renderDashboard() {
   const todayPlans = state.plans.filter((item) => item.date === "2026-11-20").length;
   const pendingGuides = state.requests.filter((item) => (item.type || "Comercial") === "Comercial" && item.planId && !item.guideId).length;
   const openReviews = state.reviewCases.filter((item) => item.status === "Abierto").length;
-  const activePlans = state.plans.filter((item) => item.status !== "Cerrada");
+  const activePlans = state.plans.filter((item) => item.status !== "Cerrada" && item.status !== "Anulada");
   const mixedPlans = state.plans.filter((plan) => {
     const types = new Set(plan.requestIds.map((id) => state.requests.find((item) => item.id === id)?.type || "Comercial"));
     return types.has("Comercial") && types.has("Abastecimiento");
