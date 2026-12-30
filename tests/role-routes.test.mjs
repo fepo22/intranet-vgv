@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { routesForRole } from "../src/components/layout.js";
 import { commercialManagementData, parseLabelDate } from "../src/views/commercial-management.js";
-import { setActiveRole, setPortfolioSellers, setSalesNotes, getCommercialSalesNotes, getCommercialRequests, importSnapshot } from "../src/data/store.js";
+import { pendingSellerAccounts } from "../src/views/master-data.js";
+import { setAdminUsers, setActiveRole, setPortfolioSellers, setSalesNotes, getCommercialSalesNotes, getCommercialRequests, importSnapshot } from "../src/data/store.js";
 
 test("Administrativo con cartera gestiona solo las NV y solicitudes de sus comerciales", () => {
   setActiveRole("Administrativo");
@@ -84,4 +85,17 @@ test("Indicadores de Gerencia Comercial: devoluciones, NV sin gestión, cobertur
   assert.equal(ricardo.toValidate, 1);
   assert.equal(ricardo.unmanaged, 1);
   assert.deepEqual(data.workload.map((row) => [row.name, row.notes, row.amount, row.unmanaged]), [["Ana", 2, 1500, 1]]);
+});
+test("Usuarios lista los vendedores preliminares sin los códigos ya usados por cuentas activas", () => {
+  setAdminUsers([
+    { id: 1, role: "Comercial", sellerCode: 27, active: 1 },
+    { id: 2, role: "Gerencia Comercial", seller_code: 16, active: true },
+    { id: 3, role: "Comercial", sellerCode: 2, active: 0 },
+  ]);
+  const codes = pendingSellerAccounts().map((seller) => seller.code);
+  assert.equal(codes.includes(27), false);
+  assert.equal(codes.includes(16), false);
+  assert.equal(codes.includes(2), true);
+  assert.equal(codes.length, 20);
+  setAdminUsers([]);
 });

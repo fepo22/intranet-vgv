@@ -2,7 +2,7 @@ import { getState, canUploadFiles, applyServerRequest, discardLocalRequest, merg
 import { renderShell, routesForRole, toggleNavGroup, moveNavItem, resetNavOrder } from "./components/layout.js";
 import { escapeHtml } from "./components/ui.js";
 import { renderDashboard, renderCommercialDashboard, renderSupplyDashboard, renderAgingDetail, agingTitle, agingCsv } from "./views/dashboard.js";
-import { renderBulkUserImportForm, renderDrivers, renderUsers, renderVehicles, renderUserForm, renderResetUserPasswordForm, renderChangePasswordForm, canAssignPortfolio, MAX_PORTFOLIO_SELLERS } from "./views/master-data.js";
+import { renderBulkUserImportForm, renderDrivers, renderUsers, renderVehicles, renderUserForm, pendingSellerAccounts, renderResetUserPasswordForm, renderChangePasswordForm, canAssignPortfolio, MAX_PORTFOLIO_SELLERS } from "./views/master-data.js";
 import { renderFollowUpForm, renderQuotationDetail, renderRequestDetail, renderRequestForm, renderRequests, renderRespondRequestForm, renderSalesNoteDetail, requestLineRow } from "./views/requests.js";
 import { renderAssignmentForm, renderAssignments, renderPickupForm, renderRequestPrint, renderReturnRequestForm, renderStopForm, renderStops, renderValidation, renderValidationForm } from "./views/logistics.js";
 import { guideRequestOption, renderGuideDetail, renderGuideForm, renderGuides, renderPlanDetail, renderPlanForm, renderPlanEditForm, renderPlanCancelForm, renderPlans, renderReopenGuideForm } from "./views/plans-guides.js";
@@ -932,6 +932,13 @@ function handleAction(button, event) {
       requireRole(userManagerRoles);
       openModal("Nueva cuenta", renderUserForm(), "El usuario iniciará con el correo como usuario.");
       break;
+    case "new-user-from-seller": {
+      requireRole(userManagerRoles);
+      const seller = pendingSellerAccounts().find((item) => String(item.code) === String(id));
+      if (!seller) { showToast("Ese código de vendedor ya tiene una cuenta."); break; }
+      openModal("Nueva cuenta Comercial", renderUserForm(null, { fullName: seller.name, sellerCode: seller.code }), `Vendedor ${seller.code} · completa correo y contraseña inicial.`);
+      break;
+    }
     case "bulk-import-users":
       requireFileUploader();
       openModal("Crear cuentas desde CSV", renderBulkUserImportForm(), "Carga masiva con contraseñas temporales");

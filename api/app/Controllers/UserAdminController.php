@@ -58,6 +58,7 @@ final class UserAdminController
         }
         $this->validate($email, $fullName, $role, $password);
         $this->assertRoleAssignmentAllowed($admin, null, $role);
+        $this->assertSellerCodeAvailable($db, $sellerCode, null);
         $portfolio = $this->requestedPortfolio($admin, $role, $body);
         $hash = PasswordVerifier::hashPassword($password);
         try {
@@ -141,6 +142,17 @@ final class UserAdminController
                 $errors[] = ['line' => $account['line'], 'email' => $account['email'], 'error' => 'Ya existe una cuenta'];
             }
         }
+        $sellerCodes = [];
+        $codeStmt = $db->prepare('SELECT 1 FROM apptms_admins WHERE seller_code = ? AND active = 1 LIMIT 1');
+        foreach ($accounts as $account) {
+            if ($account['role'] !== 'Comercial' || !ctype_digit($account['sellerCode'])) continue;
+            $code = (int)$account['sellerCode'];
+            $codeStmt->execute([$code]);
+            if ($codeStmt->fetchColumn() !== false || isset($sellerCodes[$code])) {
+                $errors[] = ['line' => $account['line'], 'email' => $account['email'], 'error' => "Código de vendedor $code ya asignado"];
+            }
+            $sellerCodes[$code] = true;
+        }
         if ($errors) {
             JsonResponse::send([
                 'success' => false,
@@ -216,6 +228,7 @@ final class UserAdminController
         if ($fullName === '' || strlen($fullName) > 120) JsonResponse::error('El nombre no es válido.', 400);
         if (!in_array($role, SessionAuth::ROLES, true)) JsonResponse::error('El rol no es válido.', 400);
         $this->assertRoleAssignmentAllowed($admin, (string)$target['role'], $role);
+        if ($active === 1) $this->assertSellerCodeAvailable($db, $sellerCode, $id);
         $portfolio = $this->requestedPortfolio($admin, $role, $body);
         try {
             $stmt = $db->prepare(
@@ -274,6 +287,18 @@ final class UserAdminController
         if ($fullName === '' || strlen($fullName) > 120) JsonResponse::error('El nombre no es válido.', 400);
         if (!in_array($role, SessionAuth::ROLES, true)) JsonResponse::error('El rol no es válido.', 400);
         if (strlen($password) < 12) JsonResponse::error('La contraseña debe tener al menos 12 caracteres.', 400);
+    }
+
+    /** Un código de vendedor pertenece a una sola cuenta activa. */
+    private function assertSellerCodeAvailable(PDO $db, ?int $sellerCode, ?int $exceptId): void
+    {
+        if ($sellerCode === null) return;
+        $stmt = $db->prepare('SELECT full_name, email FROM apptms_admins WHERE seller_code = ? AND active = 1 AND id <> ? LIMIT 1');
+        $stmt->execute([$sellerCode, $exceptId ?? 0]);
+        $owner = $stmt->fetch();
+        if ($owner) {
+            JsonResponse::error(sprintf('El código de vendedor %d ya está asignado a %s.', $sellerCode, (string)($owner['full_name'] ?: $owner['email'])), 409);
+        }
     }
 
     private function assertRoleAssignmentAllowed(array $admin, ?string $currentRole, string $newRole): void

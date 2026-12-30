@@ -23,6 +23,25 @@ function portfolioLabel(user) {
   return names.length ? `<small class="cell-subtitle">Cartera: ${escapeHtml(names.join(", "))}</small>` : '<span class="muted">Sin cartera</span>';
 }
 
+// Catálogo preliminar de vendedores Compudata: solo los códigos que aún no tienen una cuenta activa.
+export function pendingSellerAccounts() {
+  const { users, adminUsers } = getState();
+  const used = new Set(adminUsers.filter(isActive).map(sellerCodeOf).filter((code) => code !== null && code !== "").map(Number));
+  return users.filter((seller) => Number.isInteger(seller.code) && !used.has(seller.code)).sort((a, b) => a.code - b.code);
+}
+
+function renderPendingSellers(activeRole) {
+  const canCreate = USER_MANAGER_ROLES.includes(activeRole);
+  const rows = pendingSellerAccounts().map((seller) => `<tr data-search-row>
+    <td>${seller.code}</td><td><span class="table-primary">${escapeHtml(seller.name)}</span></td><td>${badge("Preliminar · sin cuenta", "warning")}</td>
+    <td>${canCreate ? `<button class="button button--small button--secondary" data-action="new-user-from-seller" data-id="${seller.code}">Crear cuenta</button>` : '<span class="muted">—</span>'}</td>
+  </tr>`);
+  return `<section class="panel panel--table">
+      ${sectionHeader("Vendedores Compudata sin cuenta (preliminar)", "Listado de referencia de códigos de vendedor. No son cuentas: al crear la cuenta el código sale de esta lista.")}
+      ${dataTable(["Código", "Nombre", "Estado", "Acciones"], rows, "Todos los códigos de vendedor ya tienen una cuenta.")}
+    </section>`;
+}
+
 export function renderUsers() {
   const { users, adminUsers, adminUsersStatus, activeRole } = getState();
   // Los usuarios de ejemplo del MVP solo se usan en la vista previa; en producción se espera la lista real.
@@ -50,6 +69,7 @@ export function renderUsers() {
       ${dataTable(["Usuario", "Correo", "Rol", "Cód. vendedor / cartera", "Estado", "Acciones"], rows,
         adminUsersStatus === "pending" ? "Cargando cuentas…" : adminUsersStatus === "error" ? "No se pudieron cargar las cuentas. Intenta nuevamente." : "No hay usuarios.")}
     </section>
+    ${adminUsersStatus === "ready" ? renderPendingSellers(activeRole) : ""}
   `;
 }
 
@@ -64,7 +84,7 @@ export function renderBulkUserImportForm() {
   `;
 }
 
-export function renderUserForm(user = null) {
+export function renderUserForm(user = null, preset = null) {
   const { accountRole } = getState();
   const assignable = isCommercialManager()
     ? COMMERCIAL_TEAM_ROLES
@@ -76,10 +96,10 @@ export function renderUserForm(user = null) {
   return `
     <form class="stack-form" data-form="${user ? "edit-user" : "new-user"}" ${user ? `data-user-id="${escapeHtml(String(user.id))}"` : ""}>
       <div class="form-grid">
-        <label class="field field--full"><span>Nombre completo</span><input name="fullName" value="${escapeHtml(user?.fullName || user?.full_name || "")}" maxlength="120" required></label>
+        <label class="field field--full"><span>Nombre completo</span><input name="fullName" value="${escapeHtml(user?.fullName || user?.full_name || preset?.fullName || "")}" maxlength="120" required></label>
         <label class="field field--full"><span>Correo electrónico / usuario</span><input name="email" type="email" value="${escapeHtml(user?.email || "")}" maxlength="255" required></label>
         <label class="field"><span>Rol</span><select name="role" required>${roles.map((role) => `<option value="${role}" ${role === (user?.role || "Comercial") ? "selected" : ""}>${role}</option>`).join("")}</select></label>
-        <label class="field" data-seller-code-field><span>Código de vendedor (Comercial; opcional en Gerencia Comercial)</span><input name="sellerCode" type="number" min="1" step="1" value="${escapeHtml(String(user?.sellerCode ?? user?.seller_code ?? ""))}" placeholder="Ej: 25"></label>
+        <label class="field" data-seller-code-field><span>Código de vendedor (Comercial; opcional en Gerencia Comercial)</span><input name="sellerCode" type="number" min="1" step="1" value="${escapeHtml(String(user?.sellerCode ?? user?.seller_code ?? preset?.sellerCode ?? ""))}" placeholder="Ej: 25"></label>
         ${canAssignPortfolio() ? renderPortfolioField(user, (user?.role || "Comercial") === "Administrativo") : ""}
         ${user ? `<label class="field"><span>Estado</span><select name="active"><option value="true" ${user.active ? "selected" : ""}>Activo</option><option value="false" ${!user.active ? "selected" : ""}>Inactivo</option></select></label>` : ""}
         ${user ? "" : `<label class="field field--full"><span>Contraseña inicial</span><input name="password" type="password" minlength="12" autocomplete="new-password" required></label>`}
