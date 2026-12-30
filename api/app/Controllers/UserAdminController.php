@@ -7,6 +7,7 @@ use PDO;
 use Vgv\Intranet\Auth\PasswordVerifier;
 use Vgv\Intranet\Auth\SessionAuth;
 use Vgv\Intranet\Middleware\Auth;
+use Vgv\Intranet\Repositories\PortfolioRepository;
 use Vgv\Intranet\Support\AuditLog;
 use Vgv\Intranet\Support\JsonResponse;
 
@@ -20,7 +21,16 @@ final class UserAdminController
              FROM apptms_admins
              ORDER BY full_name, email, username'
         );
-        JsonResponse::send(['success' => true, 'users' => $stmt->fetchAll()]);
+        $users = $stmt->fetchAll();
+        try {
+            $portfolios = (new PortfolioRepository($db))->all();
+        } catch (\Throwable $error) {
+            error_log('Carteras comerciales: ' . $error::class);
+            $portfolios = [];
+        }
+        foreach ($users as &$user) $user['portfolio'] = $portfolios[(int)$user['id']] ?? [];
+        unset($user);
+        JsonResponse::send(['success' => true, 'users' => $users]);
     }
 
     public function create(PDO $db, array $admin): never
@@ -37,6 +47,7 @@ final class UserAdminController
         }
         $this->validate($email, $fullName, $role, $password);
         $this->assertRoleAssignmentAllowed($admin, null, $role);
+        $portfolio = $this->requestedPortfolio($admin, $role, $body);
         $hash = PasswordVerifier::hashPassword($password);
         try {
             $stmt = $db->prepare(
@@ -45,6 +56,7 @@ final class UserAdminController
             );
             $stmt->execute([$email, $email, $fullName, $hash, $role, $sellerCode]);
             $id = (int)$db->lastInsertId();
+            $this->savePortfolio($db, $admin, $id, $portfolio);
             AuditLog::record($db, (int)$admin['id'], 'auth.user.created', ['user_id' => $id, 'email' => $email, 'role' => $role]);
             JsonResponse::send(['success' => true, 'user' => $this->getOne($db, $id)], 201);
         } catch (\PDOException $error) {
@@ -193,6 +205,7 @@ final class UserAdminController
         if ($fullName === '' || strlen($fullName) > 120) JsonResponse::error('El nombre no es válido.', 400);
         if (!in_array($role, SessionAuth::ROLES, true)) JsonResponse::error('El rol no es válido.', 400);
         $this->assertRoleAssignmentAllowed($admin, (string)$target['role'], $role);
+        $portfolio = $this->requestedPortfolio($admin, $role, $body);
         try {
             $stmt = $db->prepare(
                 'UPDATE apptms_admins
@@ -202,7 +215,8 @@ final class UserAdminController
             $stmt->execute([$email, $email, $fullName, $role, $sellerCode, $active, $id]);
             if ($stmt->rowCount() === 0 && !$this->getOneExists($db, $id)) JsonResponse::error('Usuario no encontrado.', 404);
             if ($active === 0) $db->prepare('DELETE FROM apptms_admin_sessions WHERE admin_id = ?')->execute([$id]);
-            AuditLog::record($db, (int)$admin['id'], 'auth.user.updated', ['user_id' => $id, 'email' => $email, 'role' => $role, 'active' => $active]);
+            $this->savePortfolio($db, $admin, $id, $portfolio);
+            AuditLog::record($db, (int)$admin['id'], 'auth.user.updated', ['user_id' => $id, 'email' => $email, 'role' => $role, 'active' => $active, 'portfolio' => $portfolio]);
             JsonResponse::send(['success' => true, 'user' => $this->getOne($db, $id)]);
         } catch (\PDOException $error) {
             if ((int)$error->errorInfo[1] === 1062) JsonResponse::error('Ya existe una cuenta con ese correo.', 409);
@@ -274,6 +288,35 @@ final class UserAdminController
             return 'Solo Gerencia o Administrador pueden asignar o gestionar cuentas Gerencia';
         }
         return null;
+    }
+
+    /**
+     * Cartera comercial pedida para la cuenta: [] si deja de ser Administrativo, null si no se modifica.
+     * @return list<int>|null
+     */
+    private function requestedPortfolio(array $admin, string $role, array $body): ?array
+    {
+        if ($role !== 'Administrativo') return [];
+        if (!array_key_exists('portfolio', $body)) return null;
+        if (!in_array((string)($admin['role'] ?? ''), [SessionAuth::SUPERUSER_ROLE, 'Gerencia'], true)) {
+            JsonResponse::error('Solo Administrador o Gerencia pueden asignar carteras comerciales.', 403);
+        }
+        try {
+            return PortfolioRepository::normalizeIds($body['portfolio']);
+        } catch (\InvalidArgumentException $error) {
+            JsonResponse::error($error->getMessage(), 422);
+        }
+    }
+
+    /** @param list<int>|null $portfolio */
+    private function savePortfolio(PDO $db, array $admin, int $id, ?array $portfolio): void
+    {
+        if ($portfolio === null) return;
+        try {
+            (new PortfolioRepository($db))->replace($id, $portfolio);
+        } catch (\InvalidArgumentException $error) {
+            JsonResponse::error($error->getMessage(), 422);
+        }
     }
 
     private function body(): array

@@ -1,4 +1,4 @@
-import { getState } from "../data/store.js";
+import { getState, canUploadFiles } from "../data/store.js";
 import { isReportStale } from "../data/report-freshness.js";
 import { button, dataTable, escapeHtml, notice, pageHeading, sectionHeader } from "../components/ui.js";
 
@@ -23,7 +23,7 @@ export function renderInventory(filters = {}) {
   const stock = getState().stock;
   const heading = pageHeading("Inventario · Compudata", "Inventario por bodega", "Consulta del último informe importado en MySQL VGV. No reserva ni descuenta existencias.",
     `<div class="table-actions">${button("Actualizar", "refresh-stock", "primary")}
-      ${button("Cargar archivo", "upload-stock", "secondary")}<input type="file" id="stock-file" accept=".csv,.xls,.xlsx" hidden></div>`);
+      ${canUploadFiles() ? `${button("Cargar archivo", "upload-stock", "secondary")}<input type="file" id="stock-file" accept=".csv,.xls,.xlsx" hidden>` : ""}</div>`);
   if (stock.status !== "ok") {
     return heading + notice(stock.status === "loading" ? "Cargando inventario" : "Inventario no disponible",
       stock.status === "loading" ? "Consultando la base de datos…" : stock.error, "warning");

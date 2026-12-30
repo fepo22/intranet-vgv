@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Vgv\Intranet\Controllers;
 
 use PDO;
+use Vgv\Intranet\Repositories\PortfolioRepository;
 use Vgv\Intranet\Repositories\StagingRepository;
 use Vgv\Intranet\Support\AuditLog;
 use Vgv\Intranet\Support\JsonResponse;
@@ -74,15 +75,39 @@ final class StateController
         $db->beginTransaction();
         try {
             $stored = $this->lockState($db);
+            $storedVersion = (int)($stored['syncVersion'] ?? 0);
+            $baseVersion = $body['baseVersion'] ?? null;
+            unset($body['baseVersion']);
+            // Otra terminal guard? despu?s de la base de este cliente: debe traer el remoto y combinar antes de guardar.
+            if (is_int($baseVersion) && $baseVersion !== $storedVersion) {
+                $db->rollBack();
+                JsonResponse::error('El estado cambió en otra terminal.', 409, ['conflict' => true, 'syncVersion' => $storedVersion]);
+            }
             $body = self::mergeIncomingState($stored, $body);
-            $this->saveState($db, $body);
+            $version = $this->saveState($db, $body, $stored);
             $db->commit();
         } catch (\Throwable $error) {
             if ($db->inTransaction()) $db->rollBack();
             throw $error;
         }
         AuditLog::record($db, (int)$admin['id'], 'state.update', ['bytes' => strlen((string)json_encode($body))]);
-        JsonResponse::send(['ok' => true]);
+        JsonResponse::send(['ok' => true, 'syncVersion' => $version]);
+    }
+
+    /** Consulta liviana para que cada terminal sepa si debe traer el estado completo. */
+    public function version(PDO $db): never
+    {
+        try {
+            $stmt = $db->prepare("SELECT JSON_UNQUOTE(JSON_EXTRACT(payload, '$.syncVersion')) AS v FROM apptms_state WHERE id = 1");
+            $stmt->execute();
+            $value = $stmt->fetchColumn();
+        } catch (\Throwable) {
+            $stmt = $db->prepare('SELECT payload FROM apptms_state WHERE id = 1');
+            $stmt->execute();
+            $payload = json_decode((string)$stmt->fetchColumn(), true);
+            $value = is_array($payload) ? ($payload['syncVersion'] ?? 0) : 0;
+        }
+        JsonResponse::send(['syncVersion' => is_numeric($value) ? (int)$value : 0]);
     }
 
     /** Agrega una solicitud sin reescribir el resto del estado (perfiles Comercial y Abastecimiento). */
@@ -94,8 +119,9 @@ final class StateController
         $request = is_array($body) ? ($body['request'] ?? null) : null;
         if (!is_array($request) || array_is_list($request)) JsonResponse::error('La solicitud debe enviarse como un objeto JSON.', 400);
         $sellerNvIds = null;
-        if (($admin['role'] ?? '') === 'Comercial') {
+        if (in_array($admin['role'] ?? '', ['Comercial', 'Administrativo'], true)) {
             try {
+                $admin['portfolio_codes'] = PortfolioRepository::sellerScope($db, $admin) ?? [];
                 $sellerNvIds = $this->sellerNvIds($db, $admin);
             } catch (\Throwable $error) {
                 error_log('Solicitud comercial, notas de venta: ' . $error::class);
@@ -104,9 +130,9 @@ final class StateController
         }
         $db->beginTransaction();
         try {
-            $state = $this->lockState($db);
-            [$state, $saved] = self::withAppendedRequest($state, $request, $admin, $sellerNvIds);
-            $this->saveState($db, $state);
+            $stored = $this->lockState($db);
+            [$state, $saved] = self::withAppendedRequest($stored, $request, $admin, $sellerNvIds);
+            $this->saveState($db, $state, $stored);
             $db->commit();
         } catch (\InvalidArgumentException $error) {
             if ($db->inTransaction()) $db->rollBack();
@@ -128,7 +154,7 @@ final class StateController
         $role = (string)($admin['role'] ?? '');
         $type = (string)($request['type'] ?? 'Comercial');
         $allowed = [
-            'Comercial' => ['Comercial', 'Gerencia', 'Administrador'],
+            'Comercial' => ['Comercial', 'Gerencia', 'Administrador', 'Administrativo'],
             'Abastecimiento' => ['Abastecimiento', 'Gerencia', 'Administrador'],
         ];
         if (!isset($allowed[$type]) || !in_array($role, $allowed[$type], true)) {
@@ -184,6 +210,11 @@ final class StateController
         if ($type === 'Comercial' && $role === 'Comercial' && ($admin['seller_code'] ?? null) !== null) {
             $saved['sellerCode'] = (int)$admin['seller_code'];
         }
+        // Administrativo gestiona la cartera asignada: la solicitud queda a nombre del vendedor de la NV.
+        if ($type === 'Comercial' && $role === 'Administrativo' && is_numeric($request['sellerCode'] ?? null)
+            && in_array((int)$request['sellerCode'], (array)($admin['portfolio_codes'] ?? []), true)) {
+            $saved['sellerCode'] = (int)$request['sellerCode'];
+        }
         $saved['status'] = $type === 'Comercial' ? 'Pendiente de validación' : 'Pendiente de definición';
         $saved['planId'] = '';
         $saved['guideId'] = '';
@@ -215,9 +246,9 @@ final class StateController
         }
         $db->beginTransaction();
         try {
-            $state = $this->lockState($db);
-            [$state, $saved] = self::withCommercialResponse($state, $requestId, $body, $admin, $sellerNvIds, date('d-m-Y H:i'));
-            $this->saveState($db, $state);
+            $stored = $this->lockState($db);
+            [$state, $saved] = self::withCommercialResponse($stored, $requestId, $body, $admin, $sellerNvIds, date('d-m-Y H:i'));
+            $this->saveState($db, $state, $stored);
             $db->commit();
         } catch (\InvalidArgumentException $error) {
             if ($db->inTransaction()) $db->rollBack();
@@ -326,12 +357,12 @@ final class StateController
     /** @return string[] */
     private function sellerNvIds(PDO $db, array $admin): array
     {
-        $sellerCode = $admin['seller_code'] !== null ? (int)$admin['seller_code'] : null;
-        if ($sellerCode === null) return [];
+        $codes = $admin['portfolio_codes'] ?? PortfolioRepository::sellerScope($db, $admin) ?? [];
+        if ($codes === []) return [];
         $notes = (new StagingRepository(reportsPdo($db)))->salesPending()['notes'] ?? [];
         $ids = [];
         foreach ($notes as $note) {
-            if ((int)($note['sellerCode'] ?? -1) === $sellerCode) $ids[] = (string)$note['id'];
+            if (in_array((int)($note['sellerCode'] ?? -1), $codes, true)) $ids[] = (string)$note['id'];
         }
         return $ids;
     }
@@ -345,13 +376,16 @@ final class StateController
         return is_array($payload) ? $payload : [];
     }
 
-    private function saveState(PDO $db, array $state): void
+    /** Guarda el estado e incrementa syncVersion para que las demás terminales detecten el cambio. */
+    private function saveState(PDO $db, array $state, array $previous): int
     {
+        $state['syncVersion'] = (int)($previous['syncVersion'] ?? 0) + 1;
         $stmt = $db->prepare(
             'INSERT INTO apptms_state (id, payload)
              VALUES (1, ?)
              ON DUPLICATE KEY UPDATE payload = VALUES(payload)'
         );
         $stmt->execute([json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+        return $state['syncVersion'];
     }
 }

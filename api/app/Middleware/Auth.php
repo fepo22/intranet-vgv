@@ -29,6 +29,14 @@ final class Auth
         }
     }
 
+    /** Las cargas de archivos (CSV, XLS, XML, etc.) quedan reservadas a la cuenta Administrador. */
+    public static function requireFileUploader(array $admin): void
+    {
+        if ((string)($admin['role'] ?? '') !== SessionAuth::SUPERUSER_ROLE) {
+            JsonResponse::error('Solo la cuenta Administrador puede cargar archivos.', 403);
+        }
+    }
+
     public static function requireCsrf(PDO $db, array $admin): void
     {
         $provided = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';

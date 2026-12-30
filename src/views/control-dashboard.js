@@ -1,4 +1,4 @@
-import { getState, getMaintenanceRecords, getMaintenanceSummary, getTollRecords, getTollExpenses, getFuelRecords, getFuelExpenses, getVehicleGpsMileage, getVehicleOnwayRecord, MAINTENANCE_TODAY } from "../data/store.js";
+import { getState, canUploadFiles, getMaintenanceRecords, getMaintenanceSummary, getTollRecords, getTollExpenses, getFuelRecords, getFuelExpenses, getVehicleGpsMileage, getVehicleOnwayRecord, MAINTENANCE_TODAY } from "../data/store.js";
 import { badge, dataTable, metricCard, pageHeading, sectionHeader, searchBar } from "../components/ui.js";
 import { icon } from "../components/layout.js";
 import { escapeHtml } from "../components/ui.js";
@@ -156,7 +156,7 @@ export function renderControlDashboard() {
   );
 
   return `
-    ${pageHeading("Control · Flota", "Dashboard de control", "Costos por patente, mantenciones, peajes, combustible y kilometraje actualizado desde GPS.", `<div class="table-actions"><button type="button" class="button button--secondary" data-action="refresh-gps-odometers">Actualizar odómetros</button><button type="button" class="button button--secondary" data-action="import-fuel">Cargar combustible</button><button type="button" class="button button--primary" data-action="import-tolls">Cargar consolidado de autopistas</button></div>`)}
+    ${pageHeading("Control · Flota", "Dashboard de control", "Costos por patente, mantenciones, peajes, combustible y kilometraje actualizado desde GPS.", `<div class="table-actions"><button type="button" class="button button--secondary" data-action="refresh-gps-odometers">Actualizar odómetros</button>${canUploadFiles() ? `<button type="button" class="button button--secondary" data-action="import-fuel">Cargar combustible</button><button type="button" class="button button--primary" data-action="import-tolls">Cargar consolidado de autopistas</button>` : ""}</div>`)}
     <div class="metric-grid metric-grid--five">
       ${metricCard("Mantenciones y reparaciones", money(maintenanceTotal), periodLabels[period], icon("wrench"))}
       ${metricCard("Gasto en peajes", money(tollTotal), periodLabels[period], icon("route"))}

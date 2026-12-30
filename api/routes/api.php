@@ -47,6 +47,7 @@ final class ApiRouter
         if ($path === '/api/admin/users/import' && $method === 'POST') {
             $admin = Auth::require($db);
             Auth::requireCsrf($db, $admin);
+            Auth::requireFileUploader($admin);
             (new UserAdminController())->import($db, $admin);
         }
         if (preg_match('#^/api/admin/users/(\\d+)$#', $path, $matches)) {
@@ -94,6 +95,10 @@ final class ApiRouter
             Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento', 'Logística', 'Facturación', 'Conductor', 'Administrativo']);
             (new StateController())->get($db, $admin);
         }
+        if ($path === '/api/estado/version' && $method === 'GET') {
+            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento', 'Logística', 'Facturación', 'Conductor', 'Administrativo']);
+            (new StateController())->version($db);
+        }
         if ($path === '/api/estado' && $method === 'PUT') {
             Auth::requireCsrf($db, $admin);
             Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo']);
@@ -101,7 +106,7 @@ final class ApiRouter
         }
         if ($path === '/api/estado/solicitudes' && $method === 'POST') {
             Auth::requireCsrf($db, $admin);
-            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento']);
+            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento', 'Administrativo']);
             (new StateController())->appendRequest($db, $admin);
         }
         if (preg_match('#^/api/estado/solicitudes/([A-Za-z0-9_-]{1,40})/respuesta$#', $path, $match) && $method === 'POST') {
@@ -119,12 +124,12 @@ final class ApiRouter
             (new StagingController())->stock($db, $admin);
         }
         if ($path === '/api/notas-pendientes' && $method === 'GET') {
-            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento']);
+            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Abastecimiento', 'Administrativo']);
             (new StagingController())->sales($db, $admin);
         }
         if ($path === '/api/notas-pendientes/refrescar' && $method === 'POST') {
             Auth::requireCsrf($db, $admin);
-            Auth::requireRole($admin, ['Gerencia', 'Comercial']);
+            Auth::requireRole($admin, ['Gerencia', 'Comercial', 'Administrativo']);
             (new StagingController())->sales($db, $admin);
         }
         $manualReports = [
@@ -134,9 +139,7 @@ final class ApiRouter
         ];
         if ($method === 'POST' && isset($manualReports[$path])) {
             Auth::requireCsrf($db, $admin);
-            if ($path === '/api/notas-pendientes/archivo') Auth::requireRole($admin, ['Gerencia', 'Comercial']);
-            if ($path === '/api/stock/archivo') Auth::requireRole($admin, ['Gerencia', 'Abastecimiento']);
-            if ($path === '/api/oc/archivo') Auth::requireRole($admin, ['Gerencia', 'Abastecimiento']);
+            Auth::requireFileUploader($admin);
             (new StagingController())->upload($db, $admin, $manualReports[$path]);
         }
         if ($path === '/api/oc' && $method === 'GET') {
@@ -154,7 +157,7 @@ final class ApiRouter
         }
         if ($path === '/api/autopistas/archivo' && $method === 'POST') {
             Auth::requireCsrf($db, $admin);
-            Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo']);
+            Auth::requireFileUploader($admin);
             (new \Vgv\Intranet\Controllers\TollController())->upload($db, $admin);
         }
         if ($path === '/api/combustible' && $method === 'GET') {
@@ -163,7 +166,7 @@ final class ApiRouter
         }
         if ($path === '/api/combustible/archivo' && $method === 'POST') {
             Auth::requireCsrf($db, $admin);
-            Auth::requireRole($admin, ['Gerencia', 'Logística', 'Administrativo']);
+            Auth::requireFileUploader($admin);
             (new \Vgv\Intranet\Controllers\FuelController())->upload($db, $admin);
         }
         if (str_starts_with($path, '/api/gps/')) {

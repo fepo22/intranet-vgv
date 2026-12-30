@@ -3,6 +3,7 @@ const state = {
   accountRole: "Gerencia",
   activeUserName: "",
   activeSellerCode: null,
+  portfolioSellers: [],
   adminUsers: [],
   users: [
     { id: "USR-000", code: 0, name: "Oficina 3", email: "Pendiente", roles: ["Comercial"], status: "Activo" },
@@ -268,16 +269,73 @@ export function importSnapshot(snapshot) {
   restore(state.vehicles, snapshot.vehicles);
   restore(state.drivers, snapshot.drivers);
   if (snapshot.maintenancePeriod) state.maintenancePeriod = snapshot.maintenancePeriod;
+  // Los contadores nunca retroceden para no reutilizar IDs ya emitidos en esta terminal.
   const counters = snapshot.counters || {};
-  nextRequest = counters.nextRequest || nextRequest;
-  nextPlan = counters.nextPlan || nextPlan;
-  nextGuide = counters.nextGuide || nextGuide;
-  nextStop = counters.nextStop || nextStop;
-  nextIncident = counters.nextIncident || nextIncident;
-  nextMaintenance = counters.nextMaintenance || nextMaintenance;
-  nextAudit = counters.nextAudit || nextAudit;
-  nextReview = counters.nextReview || nextReview;
-  nextFollowUp = counters.nextFollowUp || nextFollowUp;
+  const keep = (value, current) => Math.max(Number(value) || 0, current);
+  nextRequest = keep(counters.nextRequest, nextRequest);
+  nextPlan = keep(counters.nextPlan, nextPlan);
+  nextGuide = keep(counters.nextGuide, nextGuide);
+  nextStop = keep(counters.nextStop, nextStop);
+  nextIncident = keep(counters.nextIncident, nextIncident);
+  nextMaintenance = keep(counters.nextMaintenance, nextMaintenance);
+  nextAudit = keep(counters.nextAudit, nextAudit);
+  nextReview = keep(counters.nextReview, nextReview);
+  nextFollowUp = keep(counters.nextFollowUp, nextFollowUp);
+}
+
+/**
+ * Merge de 3 vías entre la última versión sincronizada (base), los cambios de esta terminal (local)
+ * y lo que otras terminales guardaron en el servidor (remote). Solo los ítems que esta terminal
+ * cambió respecto de la base se aplican sobre el remoto; el resto se toma del servidor.
+ */
+export function mergeSnapshots(base, local, remote) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const merged = { ...remote, collections: { ...(remote?.collections || {}) } };
+  const counters = { ...(remote?.counters || {}) };
+  Object.entries(local?.counters || {}).forEach(([key, value]) => {
+    counters[key] = Math.max(Number(counters[key]) || 0, Number(value) || 0);
+  });
+  COLLECTIONS.forEach((key) => {
+    const baseItems = new Map((base?.collections?.[key] || []).map((item) => [item?.id, item]));
+    const localItems = local?.collections?.[key] || [];
+    const localIds = new Set(localItems.map((item) => item?.id));
+    let result = [...(remote?.collections?.[key] || [])];
+    const deleted = [...baseItems.keys()].filter((id) => !localIds.has(id));
+    if (deleted.length) result = result.filter((item) => !deleted.includes(item?.id));
+    const added = [];
+    localItems.forEach((item) => {
+      if (baseItems.has(item?.id) && same(baseItems.get(item.id), item)) return;
+      let entry = item;
+      const index = result.findIndex((candidate) => candidate?.id === entry?.id);
+      if (index >= 0) {
+        const current = result[index];
+        // Una solicitud con revisión mayor en el servidor (respuesta de Comercial) prevalece.
+        if (key === "requests" && (Number(current.revision) || 0) > (Number(entry.revision) || 0)) return;
+        if (key === "audit" && !baseItems.has(entry.id) && !same(current, entry)) {
+          entry = { ...entry, id: `AUD-${counters.nextAudit}` };
+          counters.nextAudit = (Number(counters.nextAudit) || 0) + 1;
+          added.push(entry);
+          return;
+        }
+        result[index] = entry;
+      } else {
+        added.push(entry);
+      }
+    });
+    merged.collections[key] = [...added, ...result];
+  });
+  ["vehicles", "drivers"].forEach((key) => {
+    const value = { ...(remote?.[key] || {}) };
+    Object.entries(local?.[key] || {}).forEach(([id, fields]) => {
+      if (!same(base?.[key]?.[id], fields)) value[id] = fields;
+    });
+    merged[key] = value;
+  });
+  merged.maintenancePeriod = same(base?.maintenancePeriod, local?.maintenancePeriod)
+    ? remote?.maintenancePeriod
+    : local?.maintenancePeriod;
+  merged.counters = counters;
+  return merged;
 }
 
 const nowLabel = () => new Intl.DateTimeFormat("es-CL", {
@@ -296,6 +354,9 @@ function logEvent(user, action, entity, detail) {
   state.audit.unshift(entry);
   return entry;
 }
+
+// Las cargas de archivos (CSV, XLS, XML) solo se permiten a la cuenta Administrador; la API lo exige igual.
+export const canUploadFiles = () => state.accountRole === "Administrador";
 
 export function getState() {
   return state;
@@ -357,22 +418,34 @@ export function setActiveSellerCode(sellerCode) {
   state.activeSellerCode = Number.isInteger(sellerCode) ? sellerCode : null;
 }
 
+// Cartera de un Administrativo: comerciales asignados (máx. 5) cuyas NV y solicitudes gestiona.
+export function setPortfolioSellers(sellers) {
+  state.portfolioSellers = Array.isArray(sellers)
+    ? sellers.filter((seller) => Number.isInteger(seller?.sellerCode)).map(({ id, fullName, sellerCode }) => ({ id, fullName, sellerCode }))
+    : [];
+}
+
+// Códigos de vendedor visibles para la vista activa; null = sin restricción (Gerencia).
+export function getSellerScope() {
+  if (state.activeRole === "Comercial") return state.activeSellerCode === null ? [] : [state.activeSellerCode];
+  if (state.activeRole === "Administrativo") return state.portfolioSellers.map((seller) => seller.sellerCode);
+  return null;
+}
+
+const inSellerScope = (sellerCode, scope = getSellerScope()) => scope === null || scope.includes(Number(sellerCode));
+
 export function getCommercialSalesNotes() {
-  if (state.activeRole !== "Comercial") return state.salesNotes;
-  if (state.activeSellerCode === null) return [];
-  return state.salesNotes.filter((note) => Number(note.sellerCode) === state.activeSellerCode);
+  const scope = getSellerScope();
+  return scope === null ? state.salesNotes : state.salesNotes.filter((note) => inSellerScope(note.sellerCode, scope));
 }
 
 export function getCommercialRequests() {
-  if (state.activeRole !== "Comercial") {
-    return state.requests.filter((request) => (request.type || "Comercial") === "Comercial");
-  }
-  if (state.activeSellerCode === null) return [];
-  return state.requests.filter((request) =>
-    (request.type || "Comercial") === "Comercial"
-    && state.salesNotes.some((note) =>
-      note.id === request.nvId && Number(note.sellerCode) === state.activeSellerCode
-    )
+  const commercial = state.requests.filter((request) => (request.type || "Comercial") === "Comercial");
+  const scope = getSellerScope();
+  if (scope === null) return commercial;
+  return commercial.filter((request) =>
+    state.salesNotes.some((note) => note.id === request.nvId && inSellerScope(note.sellerCode, scope))
+    || (request.sellerCode !== undefined && inSellerScope(request.sellerCode, scope))
   );
 }
 
@@ -414,9 +487,10 @@ export function getRequestableQty(nvId, code) {
 export function createRequest(input) {
   const note = state.salesNotes.find((item) => item.id === input.nvId);
   if (!note) throw new Error("Selecciona una NV válida.");
-  if (state.activeRole === "Comercial"
-    && (state.activeSellerCode === null || Number(note.sellerCode) !== state.activeSellerCode)) {
-    throw new Error("Solo puedes crear solicitudes para tus propias Notas de Venta.");
+  if (!inSellerScope(note.sellerCode)) {
+    throw new Error(state.activeRole === "Administrativo"
+      ? "Solo puedes crear solicitudes para NV de los comerciales de tu cartera."
+      : "Solo puedes crear solicitudes para tus propias Notas de Venta.");
   }
   if (!input.lines.length) throw new Error("Agrega al menos un material a la solicitud.");
 
@@ -443,6 +517,7 @@ export function createRequest(input) {
     originArea: "Comercial",
     createdBy: input.createdBy || input.seller,
     nvId: note.id,
+    sellerCode: Number.isFinite(Number(note.sellerCode)) ? Number(note.sellerCode) : undefined,
     client: note.client,
     clientRut: note.clientRut || "",
     seller: input.seller,

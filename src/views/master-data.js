@@ -2,6 +2,19 @@ import { getState } from "../data/store.js";
 import { badge, dataTable, pageHeading, searchBar, sectionHeader } from "../components/ui.js";
 import { escapeHtml } from "../components/ui.js";
 
+// Debe coincidir con PortfolioRepository::MAX_SELLERS en la API.
+export const MAX_PORTFOLIO_SELLERS = 5;
+export const canAssignPortfolio = () => ["Administrador", "Gerencia"].includes(getState().accountRole);
+const isActive = (user) => user.active === true || Number(user.active) === 1;
+const commercialAccounts = () => getState().adminUsers.filter((user) => user.role === "Comercial" && isActive(user));
+const accountName = (user) => user.fullName || user.full_name || user.email || user.username || String(user.id);
+
+function portfolioLabel(user) {
+  const ids = (user.portfolio || []).map(String);
+  const names = getState().adminUsers.filter((item) => ids.includes(String(item.id))).map(accountName);
+  return names.length ? `<small class="cell-subtitle">Cartera: ${escapeHtml(names.join(", "))}</small>` : '<span class="muted">Sin cartera</span>';
+}
+
 export function renderUsers() {
   const { users, adminUsers, activeRole } = getState();
   const accounts = adminUsers.length ? adminUsers : users.map((user) => ({
@@ -16,16 +29,16 @@ export function renderUsers() {
     <td><span class="table-primary">${escapeHtml(user.fullName || user.full_name || user.username || "Sin nombre")}</span><small class="cell-subtitle">${escapeHtml(user.username || user.email || user.id)}</small></td>
     <td>${escapeHtml(user.email || "—")}</td>
     <td><div class="role-list"><span class="tag">${escapeHtml(user.role)}</span></div></td>
-    <td>${user.role === "Comercial" ? escapeHtml(String(user.sellerCode ?? user.seller_code ?? "—")) : '<span class="muted">—</span>'}</td>
+    <td>${user.role === "Comercial" ? escapeHtml(String(user.sellerCode ?? user.seller_code ?? "—")) : user.role === "Administrativo" ? portfolioLabel(user) : '<span class="muted">—</span>'}</td>
     <td>${badge(user.active ? "Activo" : "Inactivo")}</td>
     <td><div class="table-actions"><button class="button button--small button--secondary" data-action="edit-user" data-id="${escapeHtml(String(user.id))}">Editar</button><button class="button button--small button--secondary" data-action="reset-user-password" data-id="${escapeHtml(String(user.id))}">Restablecer</button>${user.active && ["Gerencia", "Administrativo"].includes(activeRole) ? `<button class="button button--small button--secondary" data-action="deactivate-user" data-id="${escapeHtml(String(user.id))}">Dar de baja</button>` : ""}</div></td>
   </tr>`);
   return `
-    ${pageHeading("Módulo A · Gestión", "Usuarios, roles y permisos", "Cuentas reales autenticadas por correo electrónico.", ["Gerencia", "Administrativo"].includes(activeRole) ? `<div class="table-actions"><button type="button" class="button button--secondary" data-action="bulk-import-users">Cargar CSV</button><button type="button" class="button button--primary" data-action="new-user">Nueva cuenta</button></div>` : "")}
+    ${pageHeading("Módulo A · Gestión", "Usuarios, roles y permisos", "Cuentas reales autenticadas por correo electrónico.", ["Gerencia", "Administrativo"].includes(activeRole) ? `<div class="table-actions">${getState().accountRole === "Administrador" ? `<button type="button" class="button button--secondary" data-action="bulk-import-users">Cargar CSV</button>` : ""}<button type="button" class="button button--primary" data-action="new-user">Nueva cuenta</button></div>` : "")}
     <div class="notice notice--info"><span class="notice__symbol">i</span><div><strong>Gestión de usuarios</strong><p>El acceso se determina por el rol guardado en la cuenta autenticada.</p></div></div>
     <section class="panel">
       ${sectionHeader("Cuentas registradas", "Altas, bajas, edición y restablecimiento de contraseñas.", searchBar("Buscar usuario, correo o rol"))}
-      ${dataTable(["Usuario", "Correo", "Rol", "Cód. vendedor", "Estado", "Acciones"], rows, "No hay usuarios.")}
+      ${dataTable(["Usuario", "Correo", "Rol", "Cód. vendedor / cartera", "Estado", "Acciones"], rows, "No hay usuarios.")}
     </section>
   `;
 }
@@ -53,12 +66,21 @@ export function renderUserForm(user = null) {
         <label class="field field--full"><span>Correo electrónico / usuario</span><input name="email" type="email" value="${escapeHtml(user?.email || "")}" maxlength="255" required></label>
         <label class="field"><span>Rol</span><select name="role" required>${roles.map((role) => `<option value="${role}" ${role === (user?.role || "Comercial") ? "selected" : ""}>${role}</option>`).join("")}</select></label>
         <label class="field" data-seller-code-field><span>Código de vendedor (solo Comercial)</span><input name="sellerCode" type="number" min="1" step="1" value="${escapeHtml(String(user?.sellerCode ?? user?.seller_code ?? ""))}" placeholder="Ej: 25"></label>
+        ${canAssignPortfolio() ? renderPortfolioField(user) : ""}
         ${user ? `<label class="field"><span>Estado</span><select name="active"><option value="true" ${user.active ? "selected" : ""}>Activo</option><option value="false" ${!user.active ? "selected" : ""}>Inactivo</option></select></label>` : ""}
         ${user ? "" : `<label class="field field--full"><span>Contraseña inicial</span><input name="password" type="password" minlength="12" autocomplete="new-password" required></label>`}
       </div>
       <div class="modal-actions"><button type="button" class="button button--secondary" data-action="close-modal">Cancelar</button><button type="submit" class="button button--primary">${user ? "Guardar cambios" : "Crear cuenta"}</button></div>
     </form>
   `;
+}
+
+function renderPortfolioField(user) {
+  const selected = (user?.portfolio || []).map(String);
+  const options = commercialAccounts().map((account) => `<label class="portfolio-option"><input type="checkbox" name="portfolio[]" value="${escapeHtml(String(account.id))}" ${selected.includes(String(account.id)) ? "checked" : ""}> ${escapeHtml(accountName(account))} <small class="muted">· vendedor ${escapeHtml(String(account.sellerCode ?? account.seller_code ?? "—"))}</small></label>`).join("");
+  return `<fieldset class="field field--full portfolio-field"><legend>Cartera comercial (solo Administrativo, máximo ${MAX_PORTFOLIO_SELLERS})</legend>
+    <p class="form-note">El Administrativo verá y gestionará las NV y solicitudes de estos comerciales.</p>
+    ${options || '<span class="muted">No hay cuentas Comerciales activas.</span>'}</fieldset>`;
 }
 
 export function renderResetUserPasswordForm(user) {

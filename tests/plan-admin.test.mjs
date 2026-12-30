@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getState, importSnapshot, cancelPlan, updatePlan, mergeRemoteRequests, returnRequestToCommercial, respondReturnedRequest, getRequestableQty, setSalesNotes } from "../src/data/store.js";
+import { getState, importSnapshot, mergeSnapshots, cancelPlan, updatePlan, mergeRemoteRequests, returnRequestToCommercial, respondReturnedRequest, getRequestableQty, setSalesNotes } from "../src/data/store.js";
 
 const request = (id, extra = {}) => ({
   id, type: "Comercial", nvId: `NV-${id}`, client: "Cliente", status: "Validada", planId: "", guideId: "",
@@ -92,4 +92,30 @@ test("la versión remota con mayor revisión reemplaza a la local", () => {
   const changed = mergeRemoteRequests({ collections: { requests: [request("SOL-2", { status: "Devuelta a Comercial", revision: 1 })] } });
   assert.equal(changed, 1);
   assert.equal(getState().requests.find((item) => item.id === "SOL-2").status, "Devuelta a Comercial");
+});
+
+test("mergeSnapshots aplica solo los cambios locales sobre lo guardado por otras terminales", () => {
+  const snap = (requests, plans, audit, counters) => ({ collections: { requests, plans, audit }, vehicles: {}, drivers: {}, counters });
+  const base = snap([request("SOL-1"), request("SOL-2")], [{ id: "PL-1", name: "A" }, { id: "PL-2", name: "B" }], [{ id: "AUD-1" }], { nextPlan: 3, nextAudit: 2 });
+  const local = snap([request("SOL-1", { status: "Planificada" }), request("SOL-2")], [{ id: "PL-1", name: "A" }], [{ id: "AUD-2", detail: "local" }, { id: "AUD-1" }], { nextPlan: 3, nextAudit: 3 });
+  const remote = snap([request("SOL-3"), request("SOL-1"), request("SOL-2", { status: "Despachada" })], [{ id: "PL-1", name: "A editado" }, { id: "PL-2", name: "B" }, { id: "PL-3", name: "C" }], [{ id: "AUD-2", detail: "remoto" }, { id: "AUD-1" }], { nextPlan: 4, nextAudit: 3 });
+  const merged = mergeSnapshots(base, local, remote);
+  const byId = (items) => Object.fromEntries(items.map((item) => [item.id, item]));
+  const requests = byId(merged.collections.requests);
+  assert.equal(requests["SOL-1"].status, "Planificada");
+  assert.equal(requests["SOL-2"].status, "Despachada");
+  assert.ok(requests["SOL-3"]);
+  assert.deepEqual(merged.collections.plans.map((plan) => plan.id).sort(), ["PL-1", "PL-3"]);
+  assert.equal(byId(merged.collections.plans)["PL-1"].name, "A editado");
+  assert.deepEqual(merged.collections.audit.map((entry) => entry.detail).filter(Boolean).sort(), ["local", "remoto"]);
+  assert.equal(new Set(merged.collections.audit.map((entry) => entry.id)).size, merged.collections.audit.length);
+  assert.equal(merged.counters.nextPlan, 4);
+  assert.equal(merged.counters.nextAudit, 4);
+});
+
+test("mergeSnapshots respeta la revisión mayor del servidor en solicitudes", () => {
+  const base = { collections: { requests: [request("SOL-1", { status: "Devuelta a Comercial", revision: 1 })] }, counters: {} };
+  const local = { collections: { requests: [request("SOL-1", { status: "Devuelta a Comercial", revision: 1, notes: "x" })] }, counters: {} };
+  const remote = { collections: { requests: [request("SOL-1", { status: "Pendiente de validación", revision: 2 })] }, counters: {} };
+  assert.equal(mergeSnapshots(base, local, remote).collections.requests[0].status, "Pendiente de validación");
 });

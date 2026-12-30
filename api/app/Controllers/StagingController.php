@@ -32,24 +32,22 @@ final class StagingController
     public function sales(PDO $db, array $admin): never
     {
         try {
-            JsonResponse::send($this->salesPayload(reportsPdo($db), $admin));
+            JsonResponse::send($this->salesPayload(reportsPdo($db), \Vgv\Intranet\Repositories\PortfolioRepository::sellerScope($db, $admin)));
         } catch (\Throwable $error) {
             error_log('Notas de venta staging: ' . $error::class);
             JsonResponse::error('No se pudieron cargar los pendientes desde el staging.', 503);
         }
     }
 
-    private function salesPayload(PDO $reports, ?array $admin = null): array
+    /** @param list<int>|null $sellerCodes Comercial: su c?digo; Administrativo: su cartera; null = todas. */
+    private function salesPayload(PDO $reports, ?array $sellerCodes = null): array
     {
         $entry = (new StagingRepository($reports))->salesPending();
-        if (($admin['role'] ?? '') === 'Comercial') {
-            $sellerCode = $admin['seller_code'] !== null ? (int)$admin['seller_code'] : null;
-            $entry['notes'] = $sellerCode === null
-                ? []
-                : array_values(array_filter(
-                    $entry['notes'],
-                    static fn(array $note): bool => (int)($note['sellerCode'] ?? -1) === $sellerCode
-                ));
+        if ($sellerCodes !== null) {
+            $entry['notes'] = array_values(array_filter(
+                $entry['notes'],
+                static fn(array $note): bool => in_array((int)($note['sellerCode'] ?? -1), $sellerCodes, true)
+            ));
             $entry['note_count'] = count($entry['notes']);
         }
         $notes = $entry['notes'];
@@ -162,7 +160,7 @@ final class StagingController
             $payload = match ($type) {
                 'stock' => (new StagingRepository($reports))->stock(),
                 'ordenes-compra' => $this->ocPayload($reports),
-                'notas-venta' => $this->salesPayload($reports, $admin),
+                'notas-venta' => $this->salesPayload($reports),
             };
             JsonResponse::send($payload + [
                 'import' => ['id' => $uid, 'status' => $status, 'received' => $received],

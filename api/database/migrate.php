@@ -48,6 +48,7 @@ try {
     $runFile($db, '006_staff_tables.sql');
     $runFile($db, '009_gps_odometer_cache.sql');
     $runFile($db, '011_gps_sync_state.sql');
+    $runFile($db, '012_admin_portfolios.sql');
 
     // Reportes de Compudata e integración del extractor: base principal salvo que STAGING_DB_NAME esté definido.
     $reports = reportsPdo($db);

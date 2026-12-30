@@ -452,7 +452,7 @@ export function renderDashboard() {
     const types = new Set(plan.requestIds.map((id) => state.requests.find((item) => item.id === id)?.type || "Comercial"));
     return types.has("Comercial") && types.has("Abastecimiento");
   }).length;
-  const canCreateRequest = ["Comercial", "Gerencia"].includes(state.activeRole);
+  const canCreateRequest = ["Comercial", "Gerencia", "Administrativo"].includes(state.activeRole);
   const canCreateSupplyRequest = ["Abastecimiento", "Gerencia"].includes(state.activeRole);
 
   const planRows = activePlans.slice(0, 4).map((plan) => {

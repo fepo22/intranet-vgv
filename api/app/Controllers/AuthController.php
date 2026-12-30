@@ -79,6 +79,7 @@ final class AuthController
                 'role' => $role,
                 'sellerCode' => $role === 'Comercial' && $admin['seller_code'] !== null ? (int)$admin['seller_code'] : null,
                 'mustChangePassword' => ((int)($admin['must_change_password'] ?? 0) === 1),
+                'portfolio' => $this->portfolio($db, $admin, $role),
             ],
             'expiresInSeconds' => SessionAuth::TTL_SECONDS,
             'csrfToken' => $csrf,
@@ -110,10 +111,23 @@ final class AuthController
                 'role' => $role,
                 'sellerCode' => $role === 'Comercial' && $admin['seller_code'] !== null ? (int)$admin['seller_code'] : null,
                 'mustChangePassword' => ((int)($admin['must_change_password'] ?? 0) === 1),
+                'portfolio' => $this->portfolio($db, $admin, $role),
             ],
             'expiresInSeconds' => max(0, (int)$admin['expires_in_seconds']),
             'csrfToken' => $csrf,
         ]);
+    }
+
+    /** Comerciales asignados a una cuenta Administrativo; vac?o para los dem?s perfiles. */
+    private function portfolio(PDO $db, array $admin, string $role): array
+    {
+        if ($role !== 'Administrativo') return [];
+        try {
+            return (new \Vgv\Intranet\Repositories\PortfolioRepository($db))->sellersFor((int)$admin['id']);
+        } catch (\Throwable $error) {
+            error_log('Cartera del administrativo: ' . $error::class);
+            return [];
+        }
     }
 
     public function forgotPassword(PDO $db): never

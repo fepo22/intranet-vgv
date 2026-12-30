@@ -1,8 +1,8 @@
-import { getState, applyServerRequest, discardLocalRequest, mergeRemoteRequests, returnRequestToCommercial, respondReturnedRequest, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setActiveSellerCode, setAdminUsers, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, setTollRecords, setFuelRecords, setVehicleGpsOdometers, setVehicleGpsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, updatePlan, cancelPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp, importTollRecords } from "./data/store.js";
+import { getState, canUploadFiles, applyServerRequest, discardLocalRequest, mergeSnapshots, returnRequestToCommercial, respondReturnedRequest, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setActiveSellerCode, setPortfolioSellers, setAdminUsers, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, setTollRecords, setFuelRecords, setVehicleGpsOdometers, setVehicleGpsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, updatePlan, cancelPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp, importTollRecords } from "./data/store.js";
 import { renderShell, routesForRole, toggleNavGroup, moveNavItem, resetNavOrder } from "./components/layout.js";
 import { escapeHtml } from "./components/ui.js";
 import { renderDashboard, renderCommercialDashboard, renderSupplyDashboard, renderAgingDetail, agingTitle, agingCsv } from "./views/dashboard.js";
-import { renderBulkUserImportForm, renderDrivers, renderUsers, renderVehicles, renderUserForm, renderResetUserPasswordForm, renderChangePasswordForm } from "./views/master-data.js";
+import { renderBulkUserImportForm, renderDrivers, renderUsers, renderVehicles, renderUserForm, renderResetUserPasswordForm, renderChangePasswordForm, canAssignPortfolio, MAX_PORTFOLIO_SELLERS } from "./views/master-data.js";
 import { renderFollowUpForm, renderQuotationDetail, renderRequestDetail, renderRequestForm, renderRequests, renderRespondRequestForm, renderSalesNoteDetail, requestLineRow } from "./views/requests.js";
 import { renderAssignmentForm, renderAssignments, renderPickupForm, renderRequestPrint, renderReturnRequestForm, renderStopForm, renderStops, renderValidation, renderValidationForm } from "./views/logistics.js";
 import { guideRequestOption, renderGuideDetail, renderGuideForm, renderGuides, renderPlanDetail, renderPlanForm, renderPlanEditForm, renderPlanCancelForm, renderPlans, renderReopenGuideForm } from "./views/plans-guides.js";
@@ -300,6 +300,19 @@ function closeModal() {
   if (mustChangePassword()) return;
   const root = document.getElementById("modal-root");
   if (root) root.innerHTML = "";
+  if (pendingRender) renderAfterSync("");
+}
+
+function requireFileUploader() {
+  if (!canUploadFiles()) throw new Error("Solo la cuenta Administrador puede cargar archivos.");
+}
+
+// Solo Administrador y Gerencia asignan carteras; la cartera aplica únicamente a cuentas Administrativo.
+function portfolioPayload(data) {
+  if (!canAssignPortfolio() || data.get("role") !== "Administrativo") return {};
+  const portfolio = data.getAll("portfolio[]").map(Number).filter((id) => Number.isInteger(id) && id > 0);
+  if (portfolio.length > MAX_PORTFOLIO_SELLERS) throw new Error(`Un Administrativo puede tener hasta ${MAX_PORTFOLIO_SELLERS} comerciales asignados.`);
+  return { portfolio };
 }
 
 function requireRole(roles) {
@@ -459,7 +472,7 @@ async function handleSubmit(event) {
   try {
     switch (form.dataset.form) {
       case "toll-import": {
-        requireRole(["Administrativo", "Logística", "Gerencia"]);
+        requireFileUploader();
         const file = form.querySelector('input[name="tollsFile"]')?.files?.[0];
         if (!file) throw new Error("Selecciona el archivo consolidado.");
         if (!/\.(xls|xlsx)$/i.test(file.name)) throw new Error("El consolidado debe ser XLS o XLSX.");
@@ -478,7 +491,7 @@ async function handleSubmit(event) {
         return;
       }
       case "fuel-import": {
-        requireRole(["Administrativo", "Logística", "Gerencia"]);
+        requireFileUploader();
         const file = form.querySelector('input[name="fuelFile"]')?.files?.[0];
         if (!file) throw new Error("Selecciona el archivo de combustible.");
         if (!/\.(xls|xlsx)$/i.test(file.name)) throw new Error("El consolidado debe ser XLS o XLSX.");
@@ -535,6 +548,7 @@ async function handleSubmit(event) {
             role: data.get("role"),
             password: data.get("password"),
             sellerCode: data.get("sellerCode") ? Number(data.get("sellerCode")) : null,
+            ...portfolioPayload(data),
           }),
         });
         const payload = await response.json().catch(() => ({}));
@@ -545,7 +559,7 @@ async function handleSubmit(event) {
         return;
       }
       case "bulk-import-users": {
-        requireRole(["Gerencia", "Administrativo"]);
+        requireFileUploader();
         const file = form.querySelector('input[name="file"]')?.files?.[0];
         if (!file) throw new Error("Selecciona el archivo CSV.");
         if (!/\.csv$/i.test(file.name)) throw new Error("El archivo debe tener extensión CSV.");
@@ -590,6 +604,7 @@ async function handleSubmit(event) {
             role: data.get("role"),
             active: data.get("active") === "true",
             sellerCode: data.get("sellerCode") ? Number(data.get("sellerCode")) : null,
+            ...portfolioPayload(data),
           }),
         });
         const payload = await response.json().catch(() => ({}));
@@ -623,7 +638,7 @@ async function handleSubmit(event) {
         renderApp();
         return;
       case "request": {
-        requireRole(["Comercial", "Gerencia"]);
+        requireRole(commercialRoles);
         const codes = data.getAll("productCode[]");
         const quantities = data.getAll("quantity[]");
         const request = await persistNewRequest(createRequest({
@@ -691,7 +706,7 @@ async function handleSubmit(event) {
         return;
       }
       case "request-response": {
-        requireRole(["Comercial", "Gerencia"]);
+        requireRole(commercialRoles);
         const requestId = form.dataset.requestId;
         const current = getState().requests.find((item) => item.id === requestId);
         const quantities = {};
@@ -814,7 +829,7 @@ async function handleSubmit(event) {
         return;
       }
       case "note-follow-up": {
-        requireRole(["Comercial", "Gerencia"]);
+        requireRole(commercialRoles);
         const entry = saveNoteFollowUp(form.dataset.nvId, { comment: data.get("comment"), nextDelivery: data.get("nextDelivery") }, getActiveUserName());
         closeModal();
         showToast(`${entry.nvId}: seguimiento guardado${entry.nextDelivery ? `, próxima entrega ${entry.nextDelivery}` : ""}.`);
@@ -901,7 +916,7 @@ function handleAction(button, event) {
       openModal("Nueva cuenta", renderUserForm(), "El usuario iniciará con el correo como usuario.");
       break;
     case "bulk-import-users":
-      requireRole(["Gerencia", "Administrativo"]);
+      requireFileUploader();
       openModal("Crear cuentas desde CSV", renderBulkUserImportForm(), "Carga masiva con contraseñas temporales");
       break;
     case "download-user-template": {
@@ -962,18 +977,19 @@ function handleAction(button, event) {
       logoutAdmin();
       break;
     case "refresh-sales-notes":
-      requireRole(["Comercial", "Gerencia"]);
+      requireRole(commercialRoles);
       loadSalesNotes("/api/notas-pendientes/refrescar", { method: "POST" }, "Pendientes actualizados desde la última carga de Compudata.");
       break;
     case "upload-sales-notes":
-      requireRole(["Comercial", "Gerencia"]);
+      requireFileUploader();
       document.getElementById("sales-notes-file")?.click();
       break;
     case "upload-stock":
+      requireFileUploader();
       document.getElementById("stock-file")?.click();
       break;
     case "upload-oc":
-      requireRole(["Abastecimiento", "Gerencia"]);
+      requireFileUploader();
       document.getElementById("oc-file")?.click();
       break;
     case "toggle-sidebar":
@@ -989,11 +1005,11 @@ function handleAction(button, event) {
       if (button === event.target) closeModal();
       break;
     case "new-request":
-      requireRole(["Comercial", "Gerencia"]);
+      requireRole(commercialRoles);
       openModal("Crear solicitud de despacho", renderRequestForm(), "Referencia NV");
       break;
     case "new-request-from-note":
-      requireRole(["Comercial", "Gerencia"]);
+      requireRole(commercialRoles);
       openModal("Crear solicitud desde Nota de Venta", renderRequestForm(id), "La NV se conserva como referencia de origen");
       break;
     case "new-supply-request":
@@ -1062,7 +1078,7 @@ function handleAction(button, event) {
       openModal(id, renderSupplierDetail(id), "Notas de Venta asociadas a sus OC en tránsito");
       break;
     case "note-follow-up":
-      requireRole(["Comercial", "Gerencia"]);
+      requireRole(commercialRoles);
       openModal(`Seguimiento ${id}`, renderFollowUpForm(id), "Comentario y fecha próxima de entrega");
       break;
     case "view-aging":
@@ -1096,7 +1112,7 @@ function handleAction(button, event) {
       openModal("Devolver solicitud a Comercial", renderReturnRequestForm(id), "Revierte la validación y deja comentarios");
       break;
     case "respond-request":
-      requireRole(["Comercial", "Gerencia"]);
+      requireRole(commercialRoles);
       openModal("Responder a Logística", renderRespondRequestForm(id), "Corregir y reenviar, o anular");
       break;
     case "print-request":
@@ -1181,11 +1197,11 @@ function handleAction(button, event) {
       openModal("Registrar mantención o reparación", renderMaintenanceForm(id), "Registro operativo");
       break;
     case "import-tolls":
-      requireRole(["Administrativo", "Logística", "Gerencia"]);
+      requireFileUploader();
       openModal("Cargar consolidado de autopistas", renderTollImportForm(), "Detalle por patente y mes · resumen anual");
       break;
     case "import-fuel":
-      requireRole(["Administrativo", "Logística", "Gerencia"]);
+      requireFileUploader();
       openModal("Cargar gasto de combustible", renderFuelImportForm(), "Consumo PD por patente y mes");
       break;
     case "refresh-gps-odometers":
@@ -1394,6 +1410,26 @@ window.addEventListener("hashchange", () => {
   if (!loggingOut && !restoring) loadGpsOdometers();
 });
 
+// Firma de una carga sin la hora de lectura: solo cambia cuando entra un informe nuevo.
+const metaKey = (meta) => JSON.stringify(meta ?? null, (key, value) => (key === "readAt" ? undefined : value));
+// Las actualizaciones automáticas no redibujan si hay un formulario abierto o el usuario está escribiendo.
+const canBackgroundRender = () => !document.getElementById("modal-root")?.hasChildNodes()
+  && !document.activeElement?.matches?.("input, textarea, select");
+
+async function loadSalesNotesInBackground() {
+  try {
+    const response = await apiFetch("/api/notas-pendientes");
+    if (!response.ok) return;
+    const payload = await response.json();
+    if (!Array.isArray(payload.notes)) return;
+    const changed = getState().salesSource.status !== "ok" || metaKey(payload.meta) !== metaKey(getState().salesSource.meta);
+    setSalesNotes(payload.notes, payload.meta);
+    if (changed && canBackgroundRender()) renderApp();
+  } catch {
+    // Se reintenta en el siguiente ciclo sin borrar los datos vigentes.
+  }
+}
+
 async function loadSalesNotes(url = "/api/notas-pendientes", options = {}, successMessage = "") {
   setSalesSourceLoading();
   renderApp();
@@ -1482,20 +1518,23 @@ document.addEventListener("change", async (event) => {
   }
 });
 
-async function loadOc(refresh = false) {
+async function loadOc(refresh = false, background = false) {
+  const previous = getState().oc;
   try {
     const response = await apiFetch(refresh ? "/api/oc/refrescar" : "/api/oc", refresh ? { method: "POST" } : {});
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || "No se pudo leer el archivo de OC.");
     setOc(payload.lines, payload.meta);
+    if (background && (previous.status === "ok" && metaKey(payload.meta) === metaKey(previous.meta) || !canBackgroundRender())) return;
   } catch (error) {
+    if (background) return;
     setOcError(error.message);
   }
   renderApp();
 }
 
 let tollsLoading = false;
-async function loadTolls() {
+async function loadTolls(background = false) {
   if (tollsLoading || !adminSession) return;
   tollsLoading = true;
   try {
@@ -1504,7 +1543,7 @@ async function loadTolls() {
     if (!response.ok) throw new Error(payload.error || "No se pudo leer el consolidado de autopistas.");
     setTollRecords(payload.rows, payload.meta);
   } catch (error) {
-    if (!isPreview) showToast(error.message === "Failed to fetch" ? "No hay conexión con el servidor." : error.message);
+    if (!isPreview && !background) showToast(error.message === "Failed to fetch" ? "No hay conexión con el servidor." : error.message);
   } finally {
     tollsLoading = false;
   }
@@ -1512,7 +1551,7 @@ async function loadTolls() {
 }
 
 let fuelLoading = false;
-async function loadFuel() {
+async function loadFuel(background = false) {
   if (fuelLoading || !adminSession) return;
   fuelLoading = true;
   try {
@@ -1521,7 +1560,7 @@ async function loadFuel() {
     if (!response.ok) throw new Error(payload.error || "No se pudo leer el combustible.");
     setFuelRecords(payload.rows, payload.meta);
   } catch (error) {
-    if (!isPreview) showToast(error.message === "Failed to fetch" ? "No hay conexión con el servidor." : error.message);
+    if (!isPreview && !background) showToast(error.message === "Failed to fetch" ? "No hay conexión con el servidor." : error.message);
   } finally {
     fuelLoading = false;
   }
@@ -1588,9 +1627,34 @@ async function loadStock(refresh = false, background = false) {
 window.setInterval(() => {
   if (!isPreview && adminSession && !mustChangePassword() && !loggingOut && !restoring && stockReaderRoles.includes(apiRole())) loadStock(false, true);
 }, 60 * 1000);
-window.setInterval(() => {
-  if (!isPreview && adminSession && !mustChangePassword() && !loggingOut && !restoring) loadGpsOdometers(false);
-}, 60 * 60 * 1000);
+
+// Consulta periódica al backend (máximo 2 minutos entre actualizaciones). Solicitudes e inventario
+// tienen su propio ciclo de 60 s; Onway se protege en el servidor con su caché de odómetros.
+const BACKEND_POLL_MS = 2 * 60 * 1000;
+let lastBackendPoll = 0;
+function pollBackendData() {
+  if (isPreview || !adminSession || mustChangePassword() || loggingOut || restoring) return;
+  lastBackendPoll = Date.now();
+  const role = apiRole();
+  const viewRole = getState().activeRole;
+  if (salesReaderRoles.includes(role)) loadSalesNotesInBackground();
+  if (ocReaderRoles.includes(role)) loadOc(false, true);
+  if (["Gerencia", "Administrativo"].includes(viewRole)) loadImports();
+  if (fleetCostRoles.includes(viewRole)) {
+    loadTolls(true);
+    loadFuel(true);
+  }
+  loadGpsOdometers(false);
+}
+window.setInterval(pollBackendData, BACKEND_POLL_MS);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  // Al volver a la pestaña se actualiza de inmediato si el último ciclo quedó atrás.
+  if (Date.now() - lastBackendPoll >= 30 * 1000) {
+    pollBackendData();
+    refreshRemoteRequests();
+  }
+});
 
 // Persistencia: el servidor guarda el estado operativo en MySQL.
 let saveTimer = null;
@@ -1599,14 +1663,16 @@ let restoring = true;
 const stateWriterRoles = ["Gerencia", "Logística", "Administrativo"];
 const fleetCostRoles = ["Gerencia", "Administrativo"];
 // Deben coincidir con GET /api/notas-pendientes, /api/stock y /api/oc en api/routes/api.php.
-const salesReaderRoles = ["Administrador", "Gerencia", "Comercial", "Abastecimiento"];
+const salesReaderRoles = ["Administrador", "Gerencia", "Comercial", "Abastecimiento", "Administrativo"];
+// Administrativo actúa como Comercial sobre su cartera asignada.
+const commercialRoles = ["Comercial", "Gerencia", "Administrativo"];
 const stockReaderRoles = ["Administrador", "Gerencia", "Abastecimiento", "Comercial", "Logística"];
 const ocReaderRoles = ["Administrador", "Gerencia", "Abastecimiento", "Comercial", "Logística"];
 // La API autoriza por el rol de la cuenta, no por la vista activa.
 const apiRole = () => adminSession?.role || getState().activeRole;
-// Comercial y Abastecimiento no reescriben el estado completo: envían solo la solicitud nueva.
+// Toda solicitud nueva se envía sola al servidor, que asigna el ID definitivo y evita choques entre terminales.
 async function persistNewRequest(request) {
-  if (isPreview || !adminSession || stateWriterRoles.includes(getState().activeRole)) return request;
+  if (isPreview || !adminSession) return request;
   try {
     const response = await apiFetch("/api/estado/solicitudes", {
       method: "POST",
@@ -1623,42 +1689,101 @@ async function persistNewRequest(request) {
 }
 
 const requestInboxRoutes = ["planning-inbox", "validation", "commercial-requests", "commercial-dashboard", "supply-requests", "plans"];
-const requestReaderRoles = [...stateWriterRoles, "Comercial", "Abastecimiento"];
-async function refreshRemoteRequests() {
-  if (isPreview || restoring || !adminSession || mustChangePassword() || loggingOut) return;
-  const role = getState().activeRole;
-  if (!requestReaderRoles.includes(role)) return;
-  try {
-    const response = await apiFetch("/api/estado");
-    if (!response.ok) return;
-    const changed = mergeRemoteRequests(await response.json(), { replaceAll: !stateWriterRoles.includes(role) });
-    if (changed && !document.getElementById("modal-root")?.hasChildNodes()) {
-      renderApp();
-      showToast(`${changed} solicitud(es) nueva(s) o actualizada(s).`);
-    }
-  } catch {
-    // Reintenta en el siguiente ciclo.
+
+// Sincronización entre terminales: el servidor incrementa syncVersion en cada escritura. Cada terminal
+// consulta la versión cada SYNC_POLL_MS y, si cambi?, trae el estado y combina sus cambios sin guardar.
+const SYNC_POLL_MS = 15 * 1000;
+let syncVersion = null;
+let syncBase = null;
+let syncQueue = Promise.resolve();
+let pendingRender = false;
+const enqueueSync = (task) => (syncQueue = syncQueue.then(task, task).catch(() => {}));
+const canSync = () => !isPreview && !restoring && adminSession && !mustChangePassword() && !loggingOut;
+const isStateWriter = () => stateWriterRoles.includes(getState().activeRole);
+
+function setSyncBase(snapshot, version) {
+  syncBase = JSON.stringify({ collections: snapshot.collections, vehicles: snapshot.vehicles, drivers: snapshot.drivers, maintenancePeriod: snapshot.maintenancePeriod, counters: snapshot.counters });
+  syncVersion = Number.isInteger(version) ? version : 0;
+}
+const hasLocalChanges = () => syncBase !== null && JSON.stringify(exportSnapshot()) !== syncBase;
+
+function renderAfterSync(message) {
+  if (canBackgroundRender()) {
+    pendingRender = false;
+    renderApp();
+    if (message) showToast(message);
+  } else {
+    pendingRender = true;
   }
 }
-window.setInterval(refreshRemoteRequests, 60 * 1000);
+
+async function pullRemoteState() {
+  if (!canSync()) return;
+  const response = await apiFetch("/api/estado");
+  if (!response.ok) return;
+  const remote = await response.json();
+  const before = JSON.stringify(getState().requests);
+  if (isStateWriter() && hasLocalChanges()) {
+    importSnapshot(mergeSnapshots(JSON.parse(syncBase), exportSnapshot(), remote));
+    setSyncBase(remote, remote.syncVersion);
+    enqueueSync(saveState);
+  } else {
+    importSnapshot(remote);
+    setSyncBase(exportSnapshot(), remote.syncVersion);
+  }
+  const requestsChanged = before !== JSON.stringify(getState().requests);
+  renderAfterSync(requestsChanged && requestInboxRoutes.includes(currentRoute()) ? "Solicitudes actualizadas desde otra terminal." : "");
+}
+
+async function checkRemoteVersion() {
+  if (!canSync() || saveTimer) return;
+  const response = await apiFetch("/api/estado/version");
+  if (!response.ok) return;
+  const { syncVersion: remoteVersion } = await response.json();
+  if (Number.isInteger(remoteVersion) && remoteVersion !== syncVersion) await pullRemoteState();
+}
+
+function refreshRemoteRequests() {
+  if (!canSync()) return;
+  enqueueSync(checkRemoteVersion);
+}
+
+async function saveState(attempt = 0) {
+  if (!canSync() || !isStateWriter()) return;
+  const snapshot = exportSnapshot();
+  if (syncBase !== null && JSON.stringify(snapshot) === syncBase) return;
+  try {
+    const response = await apiFetch("/api/estado", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...snapshot, ...(syncVersion !== null ? { baseVersion: syncVersion } : {}) })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (response.status === 409 && attempt < 3) {
+      await pullRemoteState();
+      return saveState(attempt + 1);
+    }
+    if (!response.ok) throw new Error(payload.error || "No se pudo guardar el estado en la base de datos.");
+    setSyncBase(snapshot, payload.syncVersion);
+  } catch (error) {
+    showToast(error.message === "Failed to fetch" ? "No hay conexión con el servidor; el estado no se guard?." : error.message);
+  }
+}
+
+window.setInterval(() => {
+  if (pendingRender && canBackgroundRender()) renderAfterSync("");
+  refreshRemoteRequests();
+}, SYNC_POLL_MS);
 window.addEventListener("hashchange", () => {
   if (requestInboxRoutes.includes(currentRoute())) refreshRemoteRequests();
 });
 
 function scheduleSave() {
-  if (isPreview || restoring || !adminSession || mustChangePassword() || loggingOut) return;
-  if (!stateWriterRoles.includes(getState().activeRole)) return;
+  if (!canSync() || !isStateWriter()) return;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    apiFetch("/api/estado", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(exportSnapshot()) })
-      .then(async (response) => {
-        if (response.ok) return;
-        const payload = await response.json().catch(() => ({}));
-        throw new Error(payload.error || "No se pudo guardar el estado en la base de datos.");
-      })
-      .catch((error) => showToast(error.message === "Failed to fetch"
-        ? "No hay conexión con el servidor; el estado no se guardó."
-        : error.message));
+    saveTimer = null;
+    enqueueSync(saveState);
   }, 300);
 }
 ["click", "submit", "change"].forEach((type) => document.addEventListener(type, scheduleSave));
@@ -1682,6 +1807,7 @@ async function restoreAdminApp(admin, expiresInSeconds) {
   );
   setActiveUserName(admin.fullName || admin.username);
   setActiveSellerCode(admin.role === "Comercial" && Number.isInteger(admin.sellerCode) ? admin.sellerCode : null);
+  setPortfolioSellers(admin.role === "Administrativo" ? admin.portfolio : []);
   if (typeof admin.role === "string" && [
     "Administrador", "Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo",
   ].includes(admin.role)) {
@@ -1700,6 +1826,7 @@ async function restoreAdminApp(admin, expiresInSeconds) {
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || "No se pudo restaurar el estado guardado.");
     importSnapshot(payload);
+    setSyncBase(exportSnapshot(), payload.syncVersion);
   } catch (error) {
     if (!adminSession) return;
     toastMessage = error.message === "Failed to fetch"
@@ -1733,6 +1860,10 @@ async function initializeAdminApp() {
     if (allowedPreviewRoles.includes(previewRole)) setActiveRole(previewRole);
     const previewSellerCode = Number(previewParams.get("sellerCode"));
     setActiveSellerCode(previewRole === "Comercial" && Number.isInteger(previewSellerCode) ? previewSellerCode : null);
+    if (previewRole === "Administrativo") {
+      setPortfolioSellers((previewParams.get("portfolio") || "").split(",").filter(Boolean).map(Number).filter(Number.isInteger)
+        .slice(0, MAX_PORTFOLIO_SELLERS).map((sellerCode) => ({ id: sellerCode, fullName: `Vendedor ${sellerCode}`, sellerCode })));
+    }
     if (previewRole === "Comercial" && !window.location.hash) {
       window.history.replaceState(null, "", "#/commercial-requests");
     } else if (!window.location.hash && previewParams.get("control") === "1") {

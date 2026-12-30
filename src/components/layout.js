@@ -1,4 +1,5 @@
 import { escapeHtml } from "./ui.js";
+import { getState } from "../data/store.js";
 
 const iconPaths = {
   dashboard: '<path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z"/>',
@@ -70,7 +71,11 @@ export function routesForRole(role) {
   if (role === "Logística") return new Set(["vehicles", "drivers", "planning-inbox", "validation", "assignments", "stops", "guides", "plans", "deliveries", "incidents"]);
   if (role === "Facturación") return new Set(["guides", "plans"]);
   if (role === "Conductor") return new Set(["driver", "deliveries"]);
-  if (role === "Administrativo") return new Set(["users", "vehicles", "drivers", "control-dashboard", "maintenance", "audit", "gps"]);
+  if (role === "Administrativo") {
+    // Con cartera comercial asignada, también gestiona las NV y solicitudes de esos comerciales.
+    const commercial = getState().portfolioSellers.length ? ["commercial-dashboard", "commercial-requests"] : [];
+    return new Set(["users", "vehicles", "drivers", "control-dashboard", "maintenance", "audit", "gps", ...commercial]);
+  }
   return new Set();
 }
 
