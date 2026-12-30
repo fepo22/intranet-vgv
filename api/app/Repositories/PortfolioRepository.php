@@ -46,11 +46,25 @@ final class PortfolioRepository
              ORDER BY c.full_name"
         );
         $stmt->execute([$adminId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $extras = $rows === [] ? [] : self::extraCodes($this->db);
         return array_map(static fn(array $row): array => [
             'id' => (int)$row['id'],
             'fullName' => (string)($row['full_name'] ?: $row['email']),
             'sellerCode' => (int)$row['seller_code'],
-        ], $stmt->fetchAll(PDO::FETCH_ASSOC));
+            'sellerCodes' => array_values(array_unique([(int)$row['seller_code'], ...($extras[(int)$row['id']] ?? [])])),
+        ], $rows);
+    }
+
+    /** @return array<int, list<int>> */
+    private static function extraCodes(PDO $db): array
+    {
+        try {
+            return (new SellerCodeRepository($db))->all();
+        } catch (\Throwable $error) {
+            error_log('Códigos de vendedor adicionales: ' . $error::class);
+            return [];
+        }
     }
 
     /** @return array<int, list<int>> admin_id => ids de comerciales asignados. */
@@ -105,9 +119,15 @@ final class PortfolioRepository
     public static function sellerScope(PDO $db, array $admin): ?array
     {
         $role = (string)($admin['role'] ?? '');
-        if ($role === 'Comercial') return ($admin['seller_code'] ?? null) !== null ? [(int)$admin['seller_code']] : [];
+        if ($role === 'Comercial') {
+            if (($admin['seller_code'] ?? null) === null) return [];
+            $extras = self::extraCodes($db)[(int)($admin['id'] ?? 0)] ?? [];
+            return array_values(array_unique([(int)$admin['seller_code'], ...$extras]));
+        }
         if ($role === 'Administrativo') {
-            return array_map(static fn(array $seller): int => $seller['sellerCode'], (new self($db))->sellersFor((int)$admin['id']));
+            $codes = [];
+            foreach ((new self($db))->sellersFor((int)$admin['id']) as $seller) array_push($codes, ...$seller['sellerCodes']);
+            return array_values(array_unique($codes));
         }
         return null;
     }

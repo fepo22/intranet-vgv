@@ -78,6 +78,7 @@ final class AuthController
                 'fullName' => $admin['full_name'] ?: $admin['username'],
                 'role' => $role,
                 'sellerCode' => $role === 'Comercial' && $admin['seller_code'] !== null ? (int)$admin['seller_code'] : null,
+                'sellerCodes' => $this->sellerCodes($db, $admin, $role),
                 'mustChangePassword' => ((int)($admin['must_change_password'] ?? 0) === 1),
                 'portfolio' => $this->portfolio($db, $admin, $role),
             ],
@@ -110,6 +111,7 @@ final class AuthController
                 'fullName' => $admin['full_name'] ?: $admin['username'],
                 'role' => $role,
                 'sellerCode' => $role === 'Comercial' && $admin['seller_code'] !== null ? (int)$admin['seller_code'] : null,
+                'sellerCodes' => $this->sellerCodes($db, $admin, $role),
                 'mustChangePassword' => ((int)($admin['must_change_password'] ?? 0) === 1),
                 'portfolio' => $this->portfolio($db, $admin, $role),
             ],
@@ -118,6 +120,17 @@ final class AuthController
         ]);
     }
 
+    /** Códigos de vendedor (principal + adicionales) de una cuenta Comercial. */
+    private function sellerCodes(PDO $db, array $admin, string $role): array
+    {
+        if ($role !== 'Comercial' || $admin['seller_code'] === null) return [];
+        try {
+            return \Vgv\Intranet\Repositories\PortfolioRepository::sellerScope($db, $admin) ?? [];
+        } catch (\Throwable $error) {
+            error_log('Códigos de vendedor: ' . $error::class);
+            return [(int)$admin['seller_code']];
+        }
+    }
     /** Comerciales asignados a una cuenta Administrativo; vacío para los demás perfiles. */
     private function portfolio(PDO $db, array $admin, string $role): array
     {

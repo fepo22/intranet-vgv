@@ -227,6 +227,20 @@ $test('commercial account scope requires seller code and has server-side NV filt
         && str_contains($staging, 'entry[\'notes\']')
         && str_contains($migration, 'seller_code');
 });
+$test('commercial account with extra seller codes keeps the NV code and rejects invalid extras', function(): bool {
+    $admin = ['id' => 7, 'role' => 'Comercial', 'seller_code' => 12, 'full_name' => 'Vanessa Vera', 'portfolio_codes' => [12, 23, 24]];
+    $request = ['type' => 'Comercial', 'nvId' => 'NV-1', 'sellerCode' => 23, 'lines' => [['product' => 'Cemento', 'requested' => 2]]];
+    [, $own] = \Vgv\Intranet\Controllers\StateController::withAppendedRequest([], $request, $admin, ['NV-1']);
+    [, $foreign] = \Vgv\Intranet\Controllers\StateController::withAppendedRequest([], ['sellerCode' => 27] + $request, $admin, ['NV-1']);
+    $normalized = \Vgv\Intranet\Repositories\SellerCodeRepository::normalize('24, 23;12 23', 12);
+    try {
+        \Vgv\Intranet\Repositories\SellerCodeRepository::normalize([23], null);
+        $rejectsWithoutPrimary = false;
+    } catch (\InvalidArgumentException) {
+        $rejectsWithoutPrimary = true;
+    }
+    return $own['sellerCode'] === 23 && $foreign['sellerCode'] === 12 && $normalized === [23, 24] && $rejectsWithoutPrimary;
+});
 $test('legacy role migration does not promote accounts to Gerencia', function() use ($root) {
     $migration = file_get_contents($root . '/database/migrations/004_auth_roles.sql');
     return str_contains($migration, "SET role = 'Administrativo'")

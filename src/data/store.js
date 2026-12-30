@@ -415,21 +415,25 @@ export function setActiveUserName(name) {
   state.activeUserName = name;
 }
 
-export function setActiveSellerCode(sellerCode) {
+// Acepta un código o la lista de códigos de la cuenta (principal + adicionales).
+export function setActiveSellerCode(sellerCode, extraCodes = []) {
   state.activeSellerCode = Number.isInteger(sellerCode) ? sellerCode : null;
+  state.activeSellerCodes = state.activeSellerCode === null ? [] : [...new Set([state.activeSellerCode, ...(Array.isArray(extraCodes) ? extraCodes : []).map(Number).filter(Number.isInteger)])];
 }
+
+const sellerCodesOf = (seller) => [...new Set([seller.sellerCode, ...(Array.isArray(seller.sellerCodes) ? seller.sellerCodes : [])].map(Number).filter(Number.isInteger))];
 
 // Cartera de un Administrativo: comerciales asignados (máx. 5) cuyas NV y solicitudes gestiona.
 export function setPortfolioSellers(sellers) {
   state.portfolioSellers = Array.isArray(sellers)
-    ? sellers.filter((seller) => Number.isInteger(seller?.sellerCode)).map(({ id, fullName, sellerCode }) => ({ id, fullName, sellerCode }))
+    ? sellers.filter((seller) => Number.isInteger(seller?.sellerCode)).map((seller) => ({ id: seller.id, fullName: seller.fullName, sellerCode: seller.sellerCode, sellerCodes: sellerCodesOf(seller) }))
     : [];
 }
 
 // Códigos de vendedor visibles para la vista activa; null = sin restricción (Gerencia).
 export function getSellerScope() {
-  if (state.activeRole === "Comercial") return state.activeSellerCode === null ? [] : [state.activeSellerCode];
-  if (state.activeRole === "Administrativo") return state.portfolioSellers.map((seller) => seller.sellerCode);
+  if (state.activeRole === "Comercial") return state.activeSellerCode === null ? [] : (state.activeSellerCodes?.length ? state.activeSellerCodes : [state.activeSellerCode]);
+  if (state.activeRole === "Administrativo") return [...new Set(state.portfolioSellers.flatMap(sellerCodesOf))];
   return null;
 }
 

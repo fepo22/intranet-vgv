@@ -20,10 +20,17 @@ final class StateController
         $payload = json_decode((string)$row['payload'], true);
         if (!is_array($payload)) JsonResponse::error('El estado guardado no contiene JSON válido.', 500);
         if (($admin['role'] ?? '') === 'Comercial') {
-            $sellerCode = $admin['seller_code'] !== null ? (int)$admin['seller_code'] : null;
+            try {
+                $sellerCodes = PortfolioRepository::sellerScope($db, $admin) ?? [];
+            } catch (\Throwable $error) {
+                error_log('Estado comercial, códigos de vendedor: ' . $error::class);
+                $sellerCodes = $admin['seller_code'] !== null ? [(int)$admin['seller_code']] : [];
+            }
+            $admin['portfolio_codes'] = $sellerCodes;
+            $inCodes = static fn($code): bool => is_numeric($code) && in_array((int)$code, $sellerCodes, true);
             $scopedNotes = [];
             foreach ((array)($payload['salesNotes'] ?? []) as $note) {
-                if ($sellerCode !== null && (int)($note['sellerCode'] ?? -1) === $sellerCode) {
+                if ($inCodes($note['sellerCode'] ?? null)) {
                     $scopedNotes[] = $note;
                 }
             }
@@ -45,12 +52,12 @@ final class StateController
                     static fn($request): bool => is_array($request)
                         && ($request['type'] ?? 'Comercial') === 'Comercial'
                         && (isset($scopedNvIds[(string)($request['nvId'] ?? '')])
-                            || ($sellerCode !== null && (int)($request['sellerCode'] ?? -1) === $sellerCode))
+                            || $inCodes($request['sellerCode'] ?? null))
                 ));
             }
             $payload['users'] = array_values(array_filter(
                 (array)($payload['users'] ?? []),
-                static fn(array $user): bool => $sellerCode !== null && (int)($user['code'] ?? -1) === $sellerCode
+                static fn(array $user): bool => $inCodes($user['code'] ?? null)
             ));
             $payload['adminUsers'] = [];
             $payload['stock'] = [];
@@ -208,7 +215,11 @@ final class StateController
         $saved['nvId'] = $type === 'Comercial' ? $nvId : '';
         $saved['createdBy'] = trim((string)($admin['full_name'] ?? '')) ?: (string)($admin['username'] ?? $role);
         if ($type === 'Comercial' && $role === 'Comercial' && ($admin['seller_code'] ?? null) !== null) {
-            $saved['sellerCode'] = (int)$admin['seller_code'];
+            // Con códigos adicionales, la solicitud queda con el código de la NV si pertenece a la cuenta.
+            $ownCodes = self::ownSellerCodes($admin);
+            $saved['sellerCode'] = is_numeric($request['sellerCode'] ?? null) && in_array((int)$request['sellerCode'], $ownCodes, true)
+                ? (int)$request['sellerCode']
+                : (int)$admin['seller_code'];
         }
         // Administrativo gestiona la cartera asignada: la solicitud queda a nombre del vendedor de la NV.
         if ($type === 'Comercial' && $role === 'Administrativo' && is_numeric($request['sellerCode'] ?? null)
@@ -238,6 +249,7 @@ final class StateController
         $sellerNvIds = null;
         if (($admin['role'] ?? '') === 'Comercial') {
             try {
+                $admin['portfolio_codes'] = PortfolioRepository::sellerScope($db, $admin) ?? [];
                 $sellerNvIds = $this->sellerNvIds($db, $admin);
             } catch (\Throwable $error) {
                 error_log('Respuesta comercial, notas de venta: ' . $error::class);
@@ -271,10 +283,10 @@ final class StateController
         }
         if ($index === null) throw new \InvalidArgumentException('No se encontró la solicitud.');
         $request = $requests[$index];
-        $sellerCode = ($admin['seller_code'] ?? null) !== null ? (int)$admin['seller_code'] : null;
+        $ownCodes = self::ownSellerCodes($admin);
         if ($sellerNvIds !== null
             && !in_array((string)($request['nvId'] ?? ''), $sellerNvIds, true)
-            && !($sellerCode !== null && (int)($request['sellerCode'] ?? -1) === $sellerCode)) {
+            && !(is_numeric($request['sellerCode'] ?? null) && in_array((int)$request['sellerCode'], $ownCodes, true))) {
             throw new \InvalidArgumentException('Solo puedes responder solicitudes de tus propias Notas de Venta.');
         }
         if (($request['status'] ?? '') !== 'Devuelta a Comercial') throw new \InvalidArgumentException('La solicitud no está devuelta a Comercial.');
@@ -352,6 +364,17 @@ final class StateController
             $incoming['counters']['nextRequest'] = $storedNext;
         }
         return $incoming;
+    }
+
+    /**
+     * Códigos de vendedor propios de la cuenta Comercial (principal + adicionales).
+     * @return list<int>
+     */
+    private static function ownSellerCodes(array $admin): array
+    {
+        $codes = array_map('intval', (array)($admin['portfolio_codes'] ?? []));
+        if (($admin['seller_code'] ?? null) !== null) $codes[] = (int)$admin['seller_code'];
+        return array_values(array_unique($codes));
     }
 
     /** @return string[] */

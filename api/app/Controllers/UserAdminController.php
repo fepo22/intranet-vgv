@@ -8,6 +8,7 @@ use Vgv\Intranet\Auth\PasswordVerifier;
 use Vgv\Intranet\Auth\SessionAuth;
 use Vgv\Intranet\Middleware\Auth;
 use Vgv\Intranet\Repositories\PortfolioRepository;
+use Vgv\Intranet\Repositories\SellerCodeRepository;
 use Vgv\Intranet\Support\AuditLog;
 use Vgv\Intranet\Support\JsonResponse;
 
@@ -39,7 +40,11 @@ final class UserAdminController
             error_log('Carteras comerciales: ' . $error::class);
             $portfolios = [];
         }
-        foreach ($users as &$user) $user['portfolio'] = $portfolios[(int)$user['id']] ?? [];
+        $extraCodes = $this->extraCodeMap($db);
+        foreach ($users as &$user) {
+            $user['portfolio'] = $portfolios[(int)$user['id']] ?? [];
+            $user['extraSellerCodes'] = $extraCodes[(int)$user['id']] ?? [];
+        }
         unset($user);
         JsonResponse::send(['success' => true, 'users' => $users]);
     }
@@ -58,7 +63,8 @@ final class UserAdminController
         }
         $this->validate($email, $fullName, $role, $password);
         $this->assertRoleAssignmentAllowed($admin, null, $role);
-        $this->assertSellerCodeAvailable($db, $sellerCode, null);
+        $extraCodes = $this->requestedExtraCodes($role, $sellerCode, $body) ?? [];
+        foreach ([$sellerCode, ...$extraCodes] as $code) $this->assertSellerCodeAvailable($db, $code, null);
         $portfolio = $this->requestedPortfolio($admin, $role, $body);
         $hash = PasswordVerifier::hashPassword($password);
         try {
@@ -69,7 +75,8 @@ final class UserAdminController
             $stmt->execute([$email, $email, $fullName, $hash, $role, $sellerCode]);
             $id = (int)$db->lastInsertId();
             $this->savePortfolio($db, $admin, $id, $portfolio);
-            AuditLog::record($db, (int)$admin['id'], 'auth.user.created', ['user_id' => $id, 'email' => $email, 'role' => $role]);
+            if ($extraCodes !== []) (new SellerCodeRepository($db))->replace($id, $extraCodes);
+            AuditLog::record($db, (int)$admin['id'], 'auth.user.created', ['user_id' => $id, 'email' => $email, 'role' => $role, 'extraSellerCodes' => $extraCodes]);
             JsonResponse::send(['success' => true, 'user' => $this->getOne($db, $id)], 201);
         } catch (\PDOException $error) {
             if ((int)$error->errorInfo[1] === 1062) JsonResponse::error('Ya existe una cuenta con ese correo.', 409);
@@ -143,12 +150,11 @@ final class UserAdminController
             }
         }
         $sellerCodes = [];
-        $codeStmt = $db->prepare('SELECT 1 FROM apptms_admins WHERE seller_code = ? AND active = 1 LIMIT 1');
+        $codes = new SellerCodeRepository($db);
         foreach ($accounts as $account) {
             if ($account['role'] !== 'Comercial' || !ctype_digit($account['sellerCode'])) continue;
             $code = (int)$account['sellerCode'];
-            $codeStmt->execute([$code]);
-            if ($codeStmt->fetchColumn() !== false || isset($sellerCodes[$code])) {
+            if ($codes->ownerOf($code) !== null || isset($sellerCodes[$code])) {
                 $errors[] = ['line' => $account['line'], 'email' => $account['email'], 'error' => "Código de vendedor $code ya asignado"];
             }
             $sellerCodes[$code] = true;
@@ -228,7 +234,11 @@ final class UserAdminController
         if ($fullName === '' || strlen($fullName) > 120) JsonResponse::error('El nombre no es válido.', 400);
         if (!in_array($role, SessionAuth::ROLES, true)) JsonResponse::error('El rol no es válido.', 400);
         $this->assertRoleAssignmentAllowed($admin, (string)$target['role'], $role);
-        if ($active === 1) $this->assertSellerCodeAvailable($db, $sellerCode, $id);
+        $extraCodes = $this->requestedExtraCodes($role, $sellerCode, $body);
+        if ($active === 1) {
+            $checkedExtras = $extraCodes ?? ($sellerCode === null ? [] : $this->extraCodesFor($db, $id));
+            foreach ([$sellerCode, ...$checkedExtras] as $code) $this->assertSellerCodeAvailable($db, $code, $id);
+        }
         $portfolio = $this->requestedPortfolio($admin, $role, $body);
         try {
             $stmt = $db->prepare(
@@ -240,7 +250,8 @@ final class UserAdminController
             if ($stmt->rowCount() === 0 && !$this->getOneExists($db, $id)) JsonResponse::error('Usuario no encontrado.', 404);
             if ($active === 0) $db->prepare('DELETE FROM apptms_admin_sessions WHERE admin_id = ?')->execute([$id]);
             $this->savePortfolio($db, $admin, $id, $portfolio);
-            AuditLog::record($db, (int)$admin['id'], 'auth.user.updated', ['user_id' => $id, 'email' => $email, 'role' => $role, 'active' => $active, 'portfolio' => $portfolio]);
+            if ($extraCodes !== null) (new SellerCodeRepository($db))->replace($id, $extraCodes);
+            AuditLog::record($db, (int)$admin['id'], 'auth.user.updated', ['user_id' => $id, 'email' => $email, 'role' => $role, 'active' => $active, 'portfolio' => $portfolio, 'extraSellerCodes' => $extraCodes]);
             JsonResponse::send(['success' => true, 'user' => $this->getOne($db, $id)]);
         } catch (\PDOException $error) {
             if ((int)$error->errorInfo[1] === 1062) JsonResponse::error('Ya existe una cuenta con ese correo.', 409);
@@ -293,12 +304,42 @@ final class UserAdminController
     private function assertSellerCodeAvailable(PDO $db, ?int $sellerCode, ?int $exceptId): void
     {
         if ($sellerCode === null) return;
-        $stmt = $db->prepare('SELECT full_name, email FROM apptms_admins WHERE seller_code = ? AND active = 1 AND id <> ? LIMIT 1');
-        $stmt->execute([$sellerCode, $exceptId ?? 0]);
-        $owner = $stmt->fetch();
+        $owner = (new SellerCodeRepository($db))->ownerOf($sellerCode, $exceptId ?? 0);
         if ($owner) {
             JsonResponse::error(sprintf('El código de vendedor %d ya está asignado a %s.', $sellerCode, (string)($owner['full_name'] ?: $owner['email'])), 409);
         }
+    }
+
+    /**
+     * Códigos adicionales pedidos: [] si la cuenta deja de tener código, null si no se modifican.
+     * @return list<int>|null
+     */
+    private function requestedExtraCodes(string $role, ?int $sellerCode, array $body): ?array
+    {
+        if (!in_array($role, self::SELLER_ROLES, true) || $sellerCode === null) return [];
+        if (!array_key_exists('extraSellerCodes', $body)) return null;
+        try {
+            return SellerCodeRepository::normalize($body['extraSellerCodes'], $sellerCode);
+        } catch (\InvalidArgumentException $error) {
+            JsonResponse::error($error->getMessage(), 422);
+        }
+    }
+
+    /** @return array<int, list<int>> */
+    private function extraCodeMap(PDO $db): array
+    {
+        try {
+            return (new SellerCodeRepository($db))->all();
+        } catch (\Throwable $error) {
+            error_log('Códigos de vendedor adicionales: ' . $error::class);
+            return [];
+        }
+    }
+
+    /** @return list<int> */
+    private function extraCodesFor(PDO $db, int $id): array
+    {
+        return $this->extraCodeMap($db)[$id] ?? [];
     }
 
     private function assertRoleAssignmentAllowed(array $admin, ?string $currentRole, string $newRole): void
@@ -376,6 +417,7 @@ final class UserAdminController
         $stmt->execute([$id]);
         $row = $stmt->fetch();
         if (!$row) JsonResponse::error('Usuario no encontrado.', 404);
+        $row['extraSellerCodes'] = $this->extraCodesFor($db, $id);
         return $row;
     }
 

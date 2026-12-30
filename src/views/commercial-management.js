@@ -122,7 +122,7 @@ export function commercialManagementData({ notes, requests, guides, followUpFor,
     .filter((user) => user.role === "Administrativo" && isActiveAccount(user))
     .map((user) => {
       const portfolio = (user.portfolio || []).map((id) => accountsById.get(String(id))).filter(Boolean);
-      const rows = portfolio.map((account) => sellerByCode.get(Number(account.sellerCode ?? account.seller_code))).filter(Boolean);
+      const rows = portfolio.flatMap((account) => [account.sellerCode ?? account.seller_code, ...(account.extraSellerCodes || [])]).map((code) => sellerByCode.get(Number(code))).filter(Boolean);
       const sum = (field) => rows.reduce((total, row) => total + row[field], 0);
       return {
         name: accountName(user),

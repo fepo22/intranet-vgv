@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { routesForRole } from "../src/components/layout.js";
 import { commercialManagementData, parseLabelDate } from "../src/views/commercial-management.js";
 import { pendingSellerAccounts } from "../src/views/master-data.js";
-import { setAdminUsers, setActiveRole, setPortfolioSellers, setSalesNotes, getCommercialSalesNotes, getCommercialRequests, importSnapshot } from "../src/data/store.js";
+import { getSellerScope, setActiveSellerCode, setAdminUsers, setActiveRole, setPortfolioSellers, setSalesNotes, getCommercialSalesNotes, getCommercialRequests, importSnapshot } from "../src/data/store.js";
 
 test("Administrativo con cartera gestiona solo las NV y solicitudes de sus comerciales", () => {
   setActiveRole("Administrativo");
@@ -98,4 +98,18 @@ test("Usuarios lista los vendedores preliminares sin los códigos ya usados por 
   assert.equal(codes.includes(2), true);
   assert.equal(codes.length, 20);
   setAdminUsers([]);
+});
+test("una cuenta con códigos adicionales ve las NV de todos sus códigos", () => {
+  setActiveRole("Comercial");
+  setActiveSellerCode(12, [12, 23, 24]);
+  assert.deepEqual(getSellerScope(), [12, 23, 24]);
+  setActiveRole("Administrativo");
+  setPortfolioSellers([{ id: 7, fullName: "Vanessa Vera", sellerCode: 12, sellerCodes: [12, 23, 24] }, { id: 8, fullName: "Ricardo Ruiz", sellerCode: 27 }]);
+  assert.deepEqual(getSellerScope(), [12, 23, 24, 27]);
+  setAdminUsers([{ id: 7, role: "Comercial", sellerCode: 12, extraSellerCodes: [23, 24], active: 1 }]);
+  const pending = pendingSellerAccounts().map((seller) => seller.code);
+  assert.equal(pending.some((code) => [12, 23, 24].includes(code)), false);
+  setAdminUsers([]);
+  setPortfolioSellers([]);
+  setActiveSellerCode(null);
 });

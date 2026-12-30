@@ -321,6 +321,12 @@ function toggleUserRoleFields(form) {
   field.disabled = !isAdministrativo;
 }
 
+function extraSellerCodesOf(data) {
+  const codes = String(data.get("extraSellerCodes") || "").split(/[\s,;]+/).filter(Boolean);
+  if (codes.some((code) => !/^\d+$/.test(code))) throw new Error("Los códigos adicionales deben ser números separados por coma.");
+  return [...new Set(codes.map(Number).filter((code) => code > 0))];
+}
+
 function portfolioPayload(data) {
   if (!canAssignPortfolio() || data.get("role") !== "Administrativo") return {};
   const portfolio = data.getAll("portfolio[]").map(Number).filter((id) => Number.isInteger(id) && id > 0);
@@ -561,6 +567,7 @@ async function handleSubmit(event) {
             role: data.get("role"),
             password: data.get("password"),
             sellerCode: data.get("sellerCode") ? Number(data.get("sellerCode")) : null,
+            extraSellerCodes: extraSellerCodesOf(data),
             ...portfolioPayload(data),
           }),
         });
@@ -617,6 +624,7 @@ async function handleSubmit(event) {
             role: data.get("role"),
             active: data.get("active") === "true",
             sellerCode: data.get("sellerCode") ? Number(data.get("sellerCode")) : null,
+            extraSellerCodes: extraSellerCodesOf(data),
             ...portfolioPayload(data),
           }),
         });
@@ -1844,7 +1852,7 @@ async function restoreAdminApp(admin, expiresInSeconds) {
     sessionLifetime * 1000
   );
   setActiveUserName(admin.fullName || admin.username);
-  setActiveSellerCode(admin.role === "Comercial" && Number.isInteger(admin.sellerCode) ? admin.sellerCode : null);
+  setActiveSellerCode(admin.role === "Comercial" && Number.isInteger(admin.sellerCode) ? admin.sellerCode : null, admin.sellerCodes);
   setPortfolioSellers(admin.role === "Administrativo" ? admin.portfolio : []);
   if (typeof admin.role === "string" && [
     "Administrador", "Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo", "Gerencia Comercial",
