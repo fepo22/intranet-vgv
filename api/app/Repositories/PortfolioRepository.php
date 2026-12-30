@@ -5,7 +5,10 @@ namespace Vgv\Intranet\Repositories;
 
 use PDO;
 
-/** Carteras comerciales asignadas a cuentas Administrativo (máximo MAX_SELLERS comerciales por cuenta). */
+/**
+ * Carteras comerciales asignadas a cuentas Administrativo (máximo MAX_SELLERS por cuenta).
+ * Pueden incluir cuentas Comercial y Gerencia Comercial con código de vendedor.
+ */
 final class PortfolioRepository
 {
     public const MAX_SELLERS = 5;
@@ -39,7 +42,7 @@ final class PortfolioRepository
             "SELECT c.id, c.full_name, c.email, c.seller_code
              FROM apptms_admin_portfolios p
              JOIN apptms_admins c ON c.id = p.commercial_id
-             WHERE p.admin_id = ? AND c.role = 'Comercial' AND c.active = 1 AND c.seller_code IS NOT NULL
+             WHERE p.admin_id = ? AND c.role IN ('Comercial', 'Gerencia Comercial') AND c.active = 1 AND c.seller_code IS NOT NULL
              ORDER BY c.full_name"
         );
         $stmt->execute([$adminId]);
@@ -68,10 +71,11 @@ final class PortfolioRepository
         $ids = self::normalizeIds($commercialIds);
         if ($ids !== []) {
             $marks = implode(',', array_fill(0, count($ids), '?'));
-            $stmt = $this->db->prepare("SELECT COUNT(*) FROM apptms_admins WHERE role = 'Comercial' AND id IN ($marks)");
+            $stmt = $this->db->prepare("SELECT COUNT(*) FROM apptms_admins
+                 WHERE role IN ('Comercial', 'Gerencia Comercial') AND seller_code IS NOT NULL AND id IN ($marks)");
             $stmt->execute($ids);
             if ((int)$stmt->fetchColumn() !== count($ids)) {
-                throw new \InvalidArgumentException('La cartera solo puede incluir cuentas Comerciales existentes.');
+                throw new \InvalidArgumentException('La cartera solo puede incluir cuentas Comercial o Gerencia Comercial con código de vendedor.');
             }
         }
         $this->db->prepare('DELETE FROM apptms_admin_portfolios WHERE admin_id = ?')->execute([$adminId]);

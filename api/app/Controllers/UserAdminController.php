@@ -16,6 +16,8 @@ final class UserAdminController
     private const MANAGER_ROLES = ['Gerencia', 'Administrativo', 'Gerencia Comercial'];
     /** Gerencia Comercial solo ve y gestiona las cuentas de su equipo. */
     private const COMMERCIAL_TEAM_ROLES = ['Comercial', 'Administrativo'];
+    /** Cuentas con código de vendedor: obligatorio en Comercial y opcional en Gerencia Comercial (cartera propia). */
+    private const SELLER_ROLES = ['Comercial', 'Gerencia Comercial'];
     private const PORTFOLIO_MANAGERS = [SessionAuth::SUPERUSER_ROLE, 'Gerencia', 'Gerencia Comercial'];
 
     public function list(PDO $db, array $admin): never
@@ -50,7 +52,7 @@ final class UserAdminController
         $fullName = trim((string)($body['fullName'] ?? ''));
         $role = (string)($body['role'] ?? '');
         $password = (string)($body['password'] ?? '');
-        $sellerCode = $role === 'Comercial' && isset($body['sellerCode']) ? (int)$body['sellerCode'] : null;
+        $sellerCode = in_array($role, self::SELLER_ROLES, true) && isset($body['sellerCode']) && (int)$body['sellerCode'] > 0 ? (int)$body['sellerCode'] : null;
         if ($role === 'Comercial' && $sellerCode === null) {
             JsonResponse::error('Una cuenta Comercial debe tener código de vendedor.', 400);
         }
@@ -200,7 +202,7 @@ final class UserAdminController
         $fullName = trim((string)($body['fullName'] ?? ''));
         $role = (string)($body['role'] ?? '');
         $target = $this->getOne($db, $id);
-        $sellerCode = $role === 'Comercial' && isset($body['sellerCode']) ? (int)$body['sellerCode'] : null;
+        $sellerCode = in_array($role, self::SELLER_ROLES, true) && isset($body['sellerCode']) && (int)$body['sellerCode'] > 0 ? (int)$body['sellerCode'] : null;
         if ($role === 'Comercial' && ($sellerCode === null || $sellerCode <= 0)) {
             JsonResponse::error('Una cuenta Comercial debe tener código de vendedor.', 400);
         }
