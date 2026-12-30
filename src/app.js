@@ -308,6 +308,15 @@ function requireFileUploader() {
 }
 
 // Solo Administrador y Gerencia asignan carteras; la cartera aplica únicamente a cuentas Administrativo.
+// La cartera comercial solo se muestra cuando el rol elegido es Administrativo.
+function toggleUserRoleFields(form) {
+  const field = form?.querySelector("[data-portfolio-field]");
+  if (!field) return;
+  const isAdministrativo = form.elements.role?.value === "Administrativo";
+  field.hidden = !isAdministrativo;
+  field.disabled = !isAdministrativo;
+}
+
 function portfolioPayload(data) {
   if (!canAssignPortfolio() || data.get("role") !== "Administrativo") return {};
   const portfolio = data.getAll("portfolio[]").map(Number).filter((id) => Number.isInteger(id) && id > 0);
@@ -1249,6 +1258,16 @@ document.addEventListener("submit", (event) => {
 
 document.addEventListener("change", (event) => {
   const target = event.target;
+  if (target.matches('form[data-form$="-user"] select[name="role"]')) {
+    toggleUserRoleFields(target.form);
+    return;
+  }
+  if (target.matches('input[name="portfolio[]"]') && target.checked
+    && target.form.querySelectorAll('input[name="portfolio[]"]:checked').length > MAX_PORTFOLIO_SELLERS) {
+    target.checked = false;
+    showToast(`Un Administrativo puede tener hasta ${MAX_PORTFOLIO_SELLERS} comerciales asignados.`);
+    return;
+  }
   if (target.matches("[data-maint-period]")) {
     setMaintenancePeriod(target.value);
     renderApp();

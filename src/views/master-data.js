@@ -66,7 +66,7 @@ export function renderUserForm(user = null) {
         <label class="field field--full"><span>Correo electrónico / usuario</span><input name="email" type="email" value="${escapeHtml(user?.email || "")}" maxlength="255" required></label>
         <label class="field"><span>Rol</span><select name="role" required>${roles.map((role) => `<option value="${role}" ${role === (user?.role || "Comercial") ? "selected" : ""}>${role}</option>`).join("")}</select></label>
         <label class="field" data-seller-code-field><span>Código de vendedor (solo Comercial)</span><input name="sellerCode" type="number" min="1" step="1" value="${escapeHtml(String(user?.sellerCode ?? user?.seller_code ?? ""))}" placeholder="Ej: 25"></label>
-        ${canAssignPortfolio() ? renderPortfolioField(user) : ""}
+        ${canAssignPortfolio() ? renderPortfolioField(user, (user?.role || "Comercial") === "Administrativo") : ""}
         ${user ? `<label class="field"><span>Estado</span><select name="active"><option value="true" ${user.active ? "selected" : ""}>Activo</option><option value="false" ${!user.active ? "selected" : ""}>Inactivo</option></select></label>` : ""}
         ${user ? "" : `<label class="field field--full"><span>Contraseña inicial</span><input name="password" type="password" minlength="12" autocomplete="new-password" required></label>`}
       </div>
@@ -75,10 +75,10 @@ export function renderUserForm(user = null) {
   `;
 }
 
-function renderPortfolioField(user) {
+function renderPortfolioField(user, visible) {
   const selected = (user?.portfolio || []).map(String);
   const options = commercialAccounts().map((account) => `<label class="portfolio-option"><input type="checkbox" name="portfolio[]" value="${escapeHtml(String(account.id))}" ${selected.includes(String(account.id)) ? "checked" : ""}> ${escapeHtml(accountName(account))} <small class="muted">· vendedor ${escapeHtml(String(account.sellerCode ?? account.seller_code ?? "—"))}</small></label>`).join("");
-  return `<fieldset class="field field--full portfolio-field"><legend>Cartera comercial (solo Administrativo, máximo ${MAX_PORTFOLIO_SELLERS})</legend>
+  return `<fieldset class="field field--full portfolio-field" data-portfolio-field ${visible ? "" : "hidden disabled"}><legend>Cartera comercial (máximo ${MAX_PORTFOLIO_SELLERS} comerciales)</legend>
     <p class="form-note">El Administrativo verá y gestionará las NV y solicitudes de estos comerciales.</p>
     ${options || '<span class="muted">No hay cuentas Comerciales activas.</span>'}</fieldset>`;
 }
