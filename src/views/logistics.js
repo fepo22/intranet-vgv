@@ -1,17 +1,53 @@
-import { getState, canPlanRequest, getLineStock } from "../data/store.js";
+import { getState, canPlanRequest, getLineStock, getLineTransit, canReturnRequest, REQUEST_RETURNED, REQUEST_CANCELLED } from "../data/store.js";
 import { badge, button, dataTable, notice, pageHeading, searchBar, sectionHeader, stockInfo, escapeHtml } from "../components/ui.js";
+
+const qtyLabel = (value) => String(Math.round(Number(value) * 1000) / 1000);
+
+function transitInfo(line) {
+  const transit = getLineTransit(line);
+  if (!transit) return `<small class="stock-info stock-info--warn">OC en tránsito no disponibles.</small>`;
+  if (!transit.total) return `<small class="stock-info">En tránsito (OC): 0 ${escapeHtml(line.unit || "")}</small>`;
+  return `<small class="stock-info stock-info--ok">En tránsito (OC): <b>${qtyLabel(transit.total)}</b> ${escapeHtml(line.unit || "")} · ${transit.orders.length} OC</small>`;
+}
+
+function transitDetail(request, line) {
+  const transit = getLineTransit(line);
+  if (!transit) return `<div class="transit-block"><strong>Mercadería en tránsito / OC pendientes</strong><p class="muted">No se pudieron cargar las OC pendientes; coteja con Abastecimiento.</p></div>`;
+  if (!transit.orders.length) return `<div class="transit-block"><strong>Mercadería en tránsito / OC pendientes</strong><p class="muted">Sin OC con saldo por recibir para el código ${escapeHtml(line.code || "—")}.</p></div>`;
+  const rows = transit.orders.map((order) => {
+    const reserved = order.client && request.client && order.client.trim().toUpperCase() !== request.client.trim().toUpperCase();
+    return `<tr>
+      <td>${escapeHtml(order.oc)}<small class="cell-subtitle">${escapeHtml(order.issuedOn || "—")}</small></td>
+      <td>${escapeHtml(order.supplier || "—")}</td>
+      <td><b>${qtyLabel(order.pending)}</b> ${escapeHtml(order.unit || line.unit || "")}<small class="cell-subtitle">pedido ${qtyLabel(order.ordered)} · recibido ${qtyLabel(order.received)}</small></td>
+      <td>${escapeHtml(order.warehouse || "—")}</td>
+      <td>${order.client ? `${escapeHtml(order.client)}${reserved ? ` ${badge("Otro cliente", "warning")}` : ` ${badge("Este cliente", "positive")}`}` : '<span class="muted">Stock general</span>'}</td>
+    </tr>`;
+  }).join("");
+  return `<details class="transit-block" open><summary><strong>Mercadería en tránsito / OC pendientes · ${qtyLabel(transit.total)} ${escapeHtml(line.unit || "")}</strong></summary>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th>OC / emisión</th><th>Proveedor</th><th>Por recibir</th><th>Bodega destino</th><th>Cliente asociado</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <small class="muted">Lo en tránsito no se suma a la disponibilidad: confirma solo lo que está físicamente en bodega.</small>
+  </details>`;
+}
+
+function lastComment(request) {
+  const comment = (request.comments || []).at(-1);
+  return comment ? `<small class="cell-subtitle">${escapeHtml(comment.kind)} · ${escapeHtml(comment.user)}: ${escapeHtml(comment.text)}</small>` : "";
+}
 
 export function renderValidation() {
   const { requests, activeRole } = getState();
   const commercialRequests = requests.filter((request) => (request.type || "Comercial") === "Comercial");
-  const pending = commercialRequests.filter((request) => !request.validation);
+  const pending = commercialRequests.filter((request) => !request.validation && ![REQUEST_RETURNED, REQUEST_CANCELLED].includes(request.status));
+  const returned = commercialRequests.filter((request) => request.status === REQUEST_RETURNED);
   const canEdit = ["Logística", "Gerencia"].includes(activeRole);
+  const returnButton = (request) => canEdit && canReturnRequest(request) ? `<button class="button button--small button--secondary" data-action="return-request" data-id="${request.id}">Devolver a Comercial</button>` : "";
   const rows = pending.map((request) => `<tr data-search-row data-status="${escapeHtml(request.status)}">
-    <td><button class="link-button" data-action="view-request" data-id="${request.id}">${escapeHtml(request.id)}</button><small class="cell-subtitle">${escapeHtml(request.nvId)}</small></td>
-    <td>${escapeHtml(request.client)}</td>
-    <td>${request.lines.map((line) => `${escapeHtml(line.product)} · ${line.requested} ${escapeHtml(line.unit)}${stockInfo(getLineStock(request, line), line)}`).join("<br>")}</td>
+    <td><button class="link-button" data-action="view-request" data-id="${request.id}">${escapeHtml(request.id)}</button><small class="cell-subtitle">${escapeHtml(request.nvId)}</small>${request.comments?.length ? badge("Reenviada por Comercial", "warning") : ""}</td>
+    <td>${escapeHtml(request.client)}${lastComment(request)}</td>
+    <td>${request.lines.map((line) => `${escapeHtml(line.product)} · ${line.requested} ${escapeHtml(line.unit)}${stockInfo(getLineStock(request, line), line)}${transitInfo(line)}`).join("<br>")}</td>
     <td>${badge(request.status)}</td>
-    <td>${canEdit ? `<button class="button button--small button--primary" data-action="validate-request" data-id="${request.id}">Validar materiales</button> ` : '<span class="muted">Solo consulta</span> '}<button class="button button--small button--secondary" data-action="print-request" data-id="${request.id}">Imprimir</button></td>
+    <td><div class="table-actions">${canEdit ? `<button class="button button--small button--primary" data-action="validate-request" data-id="${request.id}">Validar materiales</button>` : '<span class="muted">Solo consulta</span>'}${returnButton(request)}<button class="button button--small button--secondary" data-action="print-request" data-id="${request.id}">Imprimir</button></div></td>
   </tr>`);
   const maquilaCell = (request, line) => {
     const base = `${escapeHtml(line.product)}: ${line.available}/${line.requested} ${escapeHtml(line.unit)}${stockInfo(getLineStock(request, line), line)}`;
@@ -24,7 +60,13 @@ export function renderValidation() {
     <td>${escapeHtml(request.client)}</td>
     <td>${request.lines.map((line) => maquilaCell(request, line)).join("<br>")}</td>
     <td>${badge(request.status)}</td>
-    <td>${request.planId ? `<span class="link-button">${escapeHtml(request.planId)}</span>` : canPlanRequest(request) ? '<span class="badge badge--positive">Lista para planificar</span>' : request.lines.some((line) => line.maquila && line.maquilaStatus !== "Confirmada" && Number(line.available) > 0) ? '<span class="muted">Maquila por confirmar</span>' : '<span class="muted">Sin material confirmado</span>'}<br><button class="button button--small button--secondary" data-action="print-request" data-id="${request.id}">Imprimir</button></td>
+    <td>${request.planId ? `<span class="link-button">${escapeHtml(request.planId)}</span>` : canPlanRequest(request) ? '<span class="badge badge--positive">Lista para planificar</span>' : request.lines.some((line) => line.maquila && line.maquilaStatus !== "Confirmada" && Number(line.available) > 0) ? '<span class="muted">Maquila por confirmar</span>' : '<span class="muted">Sin material confirmado</span>'}<br><div class="table-actions">${returnButton(request)}<button class="button button--small button--secondary" data-action="print-request" data-id="${request.id}">Imprimir</button></div></td>
+  </tr>`);
+  const returnedRows = returned.map((request) => `<tr data-search-row>
+    <td><button class="link-button" data-action="view-request" data-id="${request.id}">${escapeHtml(request.id)}</button><small class="cell-subtitle">${escapeHtml(request.nvId)}</small></td>
+    <td>${escapeHtml(request.client)}<small class="cell-subtitle">${escapeHtml(request.seller || request.createdBy || "")}</small></td>
+    <td>${lastComment(request)}</td>
+    <td>${badge(request.status, "warning")}</td>
   </tr>`);
 
   return `
@@ -38,6 +80,23 @@ export function renderValidation() {
       ${sectionHeader("Validaciones registradas", "Las cantidades disponibles y no disponibles se muestran por línea.")}
       ${dataTable(["Solicitud / NV", "Cliente", "Materiales · disponible / solicitado", "Resultado", "Planificación"], validatedRows, "Aún no hay validaciones registradas.")}
     </section>
+    <section class="panel">
+      ${sectionHeader("Devueltas a Comercial", "Esperan corrección o anulación del vendedor; vuelven a Pendientes de validación al reenviarse.")}
+      ${dataTable(["Solicitud / NV", "Cliente / vendedor", "Último comentario", "Estado"], returnedRows, "No hay solicitudes devueltas.")}
+    </section>
+  `;
+}
+
+export function renderReturnRequestForm(requestId) {
+  const request = getState().requests.find((item) => item.id === requestId);
+  if (!canReturnRequest(request)) return `<div class="empty-state">La solicitud no se puede devolver (está planificada, anulada o ya devuelta).</div>`;
+  return `
+    <form class="stack-form" data-form="return-request" data-request-id="${escapeHtml(request.id)}">
+      <div class="form-context"><span class="context-id">${escapeHtml(request.id)}</span><strong>${escapeHtml(request.client)}</strong><small>NV ${escapeHtml(request.nvId)} · ${badge(request.status)}</small></div>
+      <div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>Se revierte la validación</strong><p>Las cantidades disponibles, maquilas y observaciones se borran (quedan como antecedente). La solicitud pasa a "Devuelta a Comercial" para que el vendedor corrija y reenvíe, o la anule.</p></div></div>
+      <label class="field field--full"><span>Comentario para revisión comercial (obligatorio)</span><textarea name="comment" rows="4" required placeholder="Ej. Producto sin stock hasta llegada de OC 27634; confirmar si el cliente acepta despacho parcial."></textarea></label>
+      <div class="modal-actions"><button class="button button--secondary" type="button" data-action="close-modal">Cancelar</button><button class="button button--primary" type="submit">Devolver a Comercial</button></div>
+    </form>
   `;
 }
 
@@ -73,6 +132,7 @@ export function renderValidationForm(requestId) {
   return `
     <form class="stack-form" data-form="validation" data-request-id="${request.id}">
       <div class="form-context"><span class="context-id">${escapeHtml(request.id)}</span><strong>${escapeHtml(request.client)}</strong><small>NV ${escapeHtml(request.nvId)}</small></div>
+      ${request.comments?.length ? `<div class="notice notice--info"><span class="notice__symbol">i</span><div><strong>Comentarios de revisión</strong>${request.comments.map((item) => `<p><b>${escapeHtml(item.kind)}</b> · ${escapeHtml(item.user)} (${escapeHtml(item.date)}): ${escapeHtml(item.text)}</p>`).join("")}</div></div>` : ""}
       <div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>La validación es por material</strong><p>La cantidad no disponible queda fuera de esta guía.</p></div></div>
       <div class="validation-lines">
         ${request.lines.map((line) => {
@@ -82,6 +142,7 @@ export function renderValidationForm(requestId) {
           return `
           <div class="validation-line" data-line-id="${line.id}">
             <div class="validation-line__title"><strong>${escapeHtml(line.product)}</strong><small>${escapeHtml(line.code)} · Solicitado: ${line.requested} ${escapeHtml(line.unit)}</small>${stockInfo(stock, line)}</div>
+            ${transitDetail(request, line)}
             <label class="field"><span>Disponible para despachar</span><select name="status_${line.id}" data-avail-status data-line="${line.id}">
               <option value="all" ${status === "all" ? "selected" : ""}>Sí, disponible</option>
               <option value="none" ${status === "none" ? "selected" : ""}>No disponible</option>

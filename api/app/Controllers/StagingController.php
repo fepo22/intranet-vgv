@@ -216,8 +216,8 @@ final class StagingController
     private function ocPayload(PDO $reports, ?array $admin = null): array
     {
         $entry = (new StagingRepository($reports))->ocPending();
-        if (($admin['role'] ?? '') === 'Comercial') {
-            // Comercial solo necesita cantidades en tránsito; no se exponen montos ni contactos de proveedores.
+        if (in_array($admin['role'] ?? '', ['Comercial', 'Logística'], true)) {
+            // Comercial y Logística solo necesitan cantidades en tránsito; no se exponen montos ni contactos de proveedores.
             $entry['lines'] = array_map(
                 static fn(array $line): array => array_diff_key($line, array_flip(['subtotal', 'contact', 'phone'])),
                 $entry['lines']

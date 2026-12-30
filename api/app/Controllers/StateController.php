@@ -197,6 +197,93 @@ final class StateController
         return [$state, $saved];
     }
 
+    /** Comercial reenvía (con cantidades corregidas) o anula una solicitud devuelta por Logística. */
+    public function respondRequest(PDO $db, array $admin, string $requestId): never
+    {
+        $raw = file_get_contents('php://input') ?: '';
+        if (strlen($raw) > 50000) JsonResponse::error('La respuesta es demasiado grande.', 413);
+        $body = json_decode($raw, true);
+        if (!is_array($body) || array_is_list($body)) JsonResponse::error('La respuesta debe enviarse como un objeto JSON.', 400);
+        $sellerNvIds = null;
+        if (($admin['role'] ?? '') === 'Comercial') {
+            try {
+                $sellerNvIds = $this->sellerNvIds($db, $admin);
+            } catch (\Throwable $error) {
+                error_log('Respuesta comercial, notas de venta: ' . $error::class);
+                JsonResponse::error('No se pudieron verificar tus Notas de Venta. Intenta nuevamente.', 503);
+            }
+        }
+        $db->beginTransaction();
+        try {
+            $state = $this->lockState($db);
+            [$state, $saved] = self::withCommercialResponse($state, $requestId, $body, $admin, $sellerNvIds, date('d-m-Y H:i'));
+            $this->saveState($db, $state);
+            $db->commit();
+        } catch (\InvalidArgumentException $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            JsonResponse::error($error->getMessage(), 422);
+        } catch (\Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
+        }
+        AuditLog::record($db, (int)$admin['id'], 'request.respond', ['id' => $saved['id'], 'status' => $saved['status']]);
+        JsonResponse::send(['request' => $saved]);
+    }
+
+    /** @return array{0: array, 1: array} */
+    public static function withCommercialResponse(array $state, string $requestId, array $body, array $admin, ?array $sellerNvIds, string $now): array
+    {
+        $requests = is_array($state['collections']['requests'] ?? null) ? $state['collections']['requests'] : [];
+        $index = null;
+        foreach ($requests as $i => $request) {
+            if (is_array($request) && (string)($request['id'] ?? '') === $requestId) { $index = $i; break; }
+        }
+        if ($index === null) throw new \InvalidArgumentException('No se encontró la solicitud.');
+        $request = $requests[$index];
+        $sellerCode = ($admin['seller_code'] ?? null) !== null ? (int)$admin['seller_code'] : null;
+        if ($sellerNvIds !== null
+            && !in_array((string)($request['nvId'] ?? ''), $sellerNvIds, true)
+            && !($sellerCode !== null && (int)($request['sellerCode'] ?? -1) === $sellerCode)) {
+            throw new \InvalidArgumentException('Solo puedes responder solicitudes de tus propias Notas de Venta.');
+        }
+        if (($request['status'] ?? '') !== 'Devuelta a Comercial') throw new \InvalidArgumentException('La solicitud no está devuelta a Comercial.');
+        $comment = trim((string)($body['comment'] ?? ''));
+        if ($comment === '') throw new \InvalidArgumentException('Agrega un comentario para Logística.');
+        $action = (string)($body['action'] ?? '');
+        $quantities = is_array($body['quantities'] ?? null) ? $body['quantities'] : [];
+        if ($action === 'cancel') {
+            $request['status'] = 'Anulada';
+            $kind = 'Anulación';
+        } elseif ($action === 'resend') {
+            $lines = [];
+            foreach ((array)($request['lines'] ?? []) as $line) {
+                $max = (float)($line['requested'] ?? 0);
+                $value = $quantities[(string)($line['id'] ?? '')] ?? $max;
+                if (!is_numeric($value) || (float)$value < 0 || (float)$value > $max) {
+                    throw new \InvalidArgumentException(sprintf('%s: la cantidad debe estar entre 0 y %s.', (string)($line['product'] ?? 'Material'), $max));
+                }
+                if ((float)$value > 0) {
+                    $line['requested'] = (float)$value;
+                    $lines[] = $line;
+                }
+            }
+            if ($lines === []) throw new \InvalidArgumentException('Deja al menos un material con cantidad mayor que cero, o anula la solicitud.');
+            $request['lines'] = $lines;
+            $request['status'] = 'Pendiente de validación';
+            $kind = 'Reenvío';
+        } else {
+            throw new \InvalidArgumentException('Selecciona reenviar o anular la solicitud.');
+        }
+        $user = trim((string)($admin['full_name'] ?? '')) ?: (string)($admin['username'] ?? 'Comercial');
+        $request['comments'] = array_values(array_merge((array)($request['comments'] ?? []), [[
+            'date' => $now, 'user' => $user, 'area' => 'Comercial', 'kind' => $kind, 'text' => $comment,
+        ]]));
+        $request['revision'] = (int)($request['revision'] ?? 0) + 1;
+        $requests[$index] = $request;
+        $state['collections']['requests'] = $requests;
+        return [$state, $request];
+    }
+
     /**
      * Un PUT completo puede venir de una pestaña que aún no conoce solicitudes creadas por Comercial o
      * Abastecimiento; esas solicitudes se conservan y el contador nunca retrocede.
@@ -208,6 +295,18 @@ final class StateController
         $incomingRequests = is_array($incoming['collections']['requests'] ?? null) ? $incoming['collections']['requests'] : [];
         $known = [];
         foreach ($incomingRequests as $request) $known[(string)($request['id'] ?? '')] = true;
+        // Si el servidor tiene una revisión más nueva (p. ej. respuesta de Comercial), prevalece sobre la pestaña.
+        $storedById = [];
+        foreach ($storedRequests as $request) {
+            if (is_array($request)) $storedById[(string)($request['id'] ?? '')] = $request;
+        }
+        foreach ($incomingRequests as $index => $request) {
+            $kept = $storedById[(string)($request['id'] ?? '')] ?? null;
+            if ($kept !== null && (int)($kept['revision'] ?? 0) > (int)($request['revision'] ?? 0)) {
+                $incomingRequests[$index] = $kept;
+                $incoming['collections']['requests'] = $incomingRequests;
+            }
+        }
         $missing = array_values(array_filter(
             $storedRequests,
             static fn($request): bool => is_array($request) && !isset($known[(string)($request['id'] ?? '')])

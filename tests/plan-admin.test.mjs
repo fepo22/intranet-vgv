@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getState, importSnapshot, cancelPlan, updatePlan, mergeRemoteRequests } from "../src/data/store.js";
+import { getState, importSnapshot, cancelPlan, updatePlan, mergeRemoteRequests, returnRequestToCommercial, respondReturnedRequest, getRequestableQty, setSalesNotes } from "../src/data/store.js";
 
 const request = (id, extra = {}) => ({
   id, type: "Comercial", nvId: `NV-${id}`, client: "Cliente", status: "Validada", planId: "", guideId: "",
@@ -54,4 +54,42 @@ test("Logística incorpora solicitudes creadas por Comercial sin perder las loca
   assert.equal(added, 1);
   assert.equal(getState().requests[0].id, "SOL-9");
   assert.equal(getState().requests.find((item) => item.id === "SOL-2").status, "Validada");
+});
+
+test("devolver a Comercial revierte la validación y deja comentario", () => {
+  seed();
+  assert.throws(() => returnRequestToCommercial("SOL-1", "motivo", "Logística"), /sin planificación/);
+  assert.throws(() => returnRequestToCommercial("SOL-2", "  ", "Logística"), /comentario/);
+  const returned = returnRequestToCommercial("SOL-2", "Sin stock hasta OC 27634", "Logística");
+  assert.equal(returned.status, "Devuelta a Comercial");
+  assert.equal(returned.validation, undefined);
+  assert.equal(returned.lines[0].available, null);
+  assert.equal(returned.returns[0].lines[0].available, 2);
+  assert.equal(returned.comments.at(-1).text, "Sin stock hasta OC 27634");
+  assert.equal(returned.revision, 1);
+  assert.throws(() => returnRequestToCommercial("SOL-2", "otra", "Logística"));
+});
+
+test("Comercial reenvía con cantidades corregidas o anula liberando el saldo", () => {
+  seed();
+  returnRequestToCommercial("SOL-2", "Revisar", "Logística");
+  assert.throws(() => respondReturnedRequest("SOL-2", { action: "resend", comment: "ok", quantities: { "SOL-2-1": 5 } }, "Ricardo"), /entre 0 y 2/);
+  assert.throws(() => respondReturnedRequest("SOL-2", { action: "resend", comment: "ok", quantities: { "SOL-2-1": 0 } }, "Ricardo"), /al menos un material/);
+  const resent = respondReturnedRequest("SOL-2", { action: "resend", comment: "Parcial", quantities: { "SOL-2-1": 1 } }, "Ricardo");
+  assert.equal(resent.status, "Pendiente de validación");
+  assert.equal(resent.lines[0].requested, 1);
+  assert.equal(resent.revision, 2);
+  returnRequestToCommercial("SOL-2", "Otra vez", "Logística");
+  const cancelled = respondReturnedRequest("SOL-2", { action: "cancel", comment: "Cliente desiste" }, "Ricardo");
+  assert.equal(cancelled.status, "Anulada");
+  setSalesNotes([{ id: "NV-SOL-2", lines: [{ code: "F1", noteQty: 2 }] }]);
+  cancelled.lines[0].code = "F1";
+  assert.equal(getRequestableQty("NV-SOL-2", "F1"), 2);
+});
+
+test("la versión remota con mayor revisión reemplaza a la local", () => {
+  seed();
+  const changed = mergeRemoteRequests({ collections: { requests: [request("SOL-2", { status: "Devuelta a Comercial", revision: 1 })] } });
+  assert.equal(changed, 1);
+  assert.equal(getState().requests.find((item) => item.id === "SOL-2").status, "Devuelta a Comercial");
 });

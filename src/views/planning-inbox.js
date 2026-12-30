@@ -13,7 +13,7 @@ function requestReadiness(request) {
 export function renderPlanningInbox() {
   const state = getState();
   const canView = ["Logística", "Gerencia"].includes(state.activeRole);
-  const requests = canView ? state.requests.filter((request) => !request.planId) : [];
+  const requests = canView ? state.requests.filter((request) => !request.planId && !["Devuelta a Comercial", "Anulada"].includes(request.status)) : [];
   const canPlan = ["Logística", "Gerencia"].includes(state.activeRole);
   const statuses = Array.from(new Set(requests.map((request) => request.status))).sort();
   const rows = requests.map((request) => {

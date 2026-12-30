@@ -1,4 +1,4 @@
-import { getState, getRequestableQty, getLineStock, getNoteFollowUp, getNoteFollowUps, getCommercialSalesNotes, getCommercialRequests } from "../data/store.js";
+import { getState, getRequestableQty, getLineStock, getNoteFollowUp, getNoteFollowUps, getCommercialSalesNotes, getCommercialRequests, canReturnRequest } from "../data/store.js";
 import { isReportStale } from "../data/report-freshness.js";
 import { badge, button, dataTable, notice, pageHeading, searchBar, sectionHeader, stockInfo, escapeHtml, formatDate } from "../components/ui.js";
 
@@ -158,10 +158,33 @@ export function renderRequestDetail(requestId) {
       <div class="table-wrap"><table class="data-table"><thead><tr><th>Producto</th><th>Código</th><th>Cantidad solicitada</th>${isCommercial ? "<th>Despacho</th><th>Disponible</th><th>No disponible</th>" : ""}</tr></thead><tbody>
       ${request.lines.map((line) => `<tr><td>${escapeHtml(line.product)}${isCommercial ? stockInfo(getLineStock(request, line), line) : ""}</td><td>${escapeHtml(line.code || "No informado")}</td><td>${line.requested}${line.unit ? ` ${escapeHtml(line.unit)}` : ""}</td>${isCommercial ? `<td>${availabilityBadge(line)}</td><td>${line.available == null ? "Pendiente" : `${line.available} ${escapeHtml(line.unit)}`}</td><td>${line.notAvailable == null ? "Pendiente" : `${line.notAvailable} ${escapeHtml(line.unit)}`}</td>` : ""}</tr>`).join("")}
       </tbody></table></div>
-      ${isCommercial && ["Logística", "Gerencia"].includes(state.activeRole) && !request.planId && !request.guideId ? `<div class="modal-actions"><button class="button button--primary" type="button" data-action="validate-request" data-id="${request.id}">${request.validation ? "Editar disponibilidad" : "Marcar disponibilidad"}</button></div>` : ""}
+      ${isCommercial && ["Logística", "Gerencia"].includes(state.activeRole) && !request.planId && !request.guideId && !["Devuelta a Comercial", "Anulada"].includes(request.status) ? `<div class="modal-actions">${canReturnRequest(request) ? `<button class="button button--secondary" type="button" data-action="return-request" data-id="${request.id}">Devolver a Comercial</button>` : ""}<button class="button button--primary" type="button" data-action="validate-request" data-id="${request.id}">${request.validation ? "Editar disponibilidad" : "Marcar disponibilidad"}</button></div>` : ""}
+      ${request.status === "Devuelta a Comercial" && ["Comercial", "Gerencia"].includes(state.activeRole) ? `<div class="modal-actions"><button class="button button--primary" type="button" data-action="respond-request" data-id="${request.id}">Responder a Logística</button></div>` : ""}
     </div>
+    ${request.comments?.length ? `<div class="detail-section"><h3>Comentarios de revisión</h3><ul class="comment-thread">${request.comments.map((item) => `<li><strong>${escapeHtml(item.kind)} · ${escapeHtml(item.user)}</strong> <small class="muted">${escapeHtml(item.area || "")} · ${escapeHtml(item.date)}</small><p>${escapeHtml(item.text)}</p></li>`).join("")}</ul></div>` : ""}
     ${request.notes ? `<div class="detail-item detail-item--full"><small>Observaciones</small><strong>${escapeHtml(request.notes)}</strong></div>` : ""}
     ${isCommercial ? '<div class="form-note">Las líneas provienen del archivo de artículos pendientes por nota de venta.</div>' : '<div class="form-note">La solicitud es independiente. Los datos ingresados no se derivan de la OC ni de los Excel estructurales.</div>'}
+  `;
+}
+
+export function renderRespondRequestForm(requestId) {
+  const request = getState().requests.find((item) => item.id === requestId);
+  if (!request || request.status !== "Devuelta a Comercial") return `<div class="empty-state">La solicitud ya no está devuelta a Comercial.</div>`;
+  const last = (request.comments || []).at(-1);
+  return `
+    <form class="stack-form" data-form="request-response" data-request-id="${escapeHtml(request.id)}">
+      <div class="form-context"><span class="context-id">${escapeHtml(request.id)}</span><strong>${escapeHtml(request.client)}</strong><small>NV ${escapeHtml(request.nvId)}</small></div>
+      ${last ? `<div class="notice notice--warning"><span class="notice__symbol">!</span><div><strong>Comentario de ${escapeHtml(last.user)} (${escapeHtml(last.date)})</strong><p>${escapeHtml(last.text)}</p></div></div>` : ""}
+      <fieldset class="field field--full"><span>Respuesta</span>
+        <label><input type="radio" name="action" value="resend" checked> Corregir y reenviar a Logística</label>
+        <label><input type="radio" name="action" value="cancel"> Anular la solicitud (libera el saldo de la NV)</label>
+      </fieldset>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Producto</th><th>Solicitado</th><th>Nueva cantidad (0 = quitar)</th></tr></thead><tbody>
+        ${request.lines.map((line) => `<tr><td>${escapeHtml(line.product)}<small class="cell-subtitle">${escapeHtml(line.code || "")}</small></td><td>${line.requested} ${escapeHtml(line.unit || "")}</td><td><input type="number" name="qty-${escapeHtml(line.id)}" min="0" max="${line.requested}" step="any" value="${line.requested}"></td></tr>`).join("")}
+      </tbody></table></div>
+      <label class="field field--full"><span>Comentario para Logística (obligatorio)</span><textarea name="comment" rows="3" required placeholder="Ej. Cliente acepta despacho parcial; se reduce la cantidad."></textarea></label>
+      <div class="modal-actions"><button class="button button--secondary" type="button" data-action="close-modal">Cancelar</button><button class="button button--primary" type="submit">Enviar respuesta</button></div>
+    </form>
   `;
 }
 
@@ -244,7 +267,7 @@ export function renderRequests() {
   const canCreate = ["Comercial", "Gerencia"].includes(activeRole);
   const canValidate = ["Logística", "Gerencia"].includes(activeRole);
   const noteRequestStatus = (note) => {
-    const linked = requests.filter((request) => request.nvId === note.id);
+    const linked = requests.filter((request) => request.nvId === note.id && request.status !== "Anulada");
     if (!linked.length) return { label: note.status, tone: undefined, ids: "" };
     const remaining = (note.lines || []).some((line) => getRequestableQty(note.id, line.code) > 0);
     return { label: remaining ? "Solicitud parcial" : "Con solicitud", tone: remaining ? "warning" : "positive", ids: linked.map((request) => request.id).join(", ") };
@@ -294,12 +317,18 @@ export function renderRequests() {
     <td>${escapeHtml(request.requiredDate || "—")}</td>
     <td>${badge(request.status)}</td>
     <td>${request.guideId ? escapeHtml(request.guideId) : request.planId ? "Planificada" : "—"}</td>
-    <td><div class="table-actions"><button class="button button--small button--secondary" data-action="view-request" data-id="${request.id}">Detalle</button>${canValidate && !request.validation && request.status !== "Sin disponibilidad" ? `<button class="button button--small button--primary" data-action="validate-request" data-id="${request.id}">Validar</button>` : ""}</div></td>
+    <td><div class="table-actions"><button class="button button--small button--secondary" data-action="view-request" data-id="${request.id}">Detalle</button>${request.status === "Devuelta a Comercial" && canCreate ? `<button class="button button--small button--primary" data-action="respond-request" data-id="${request.id}">Responder</button>` : ""}${canValidate && !request.validation && !["Sin disponibilidad", "Devuelta a Comercial", "Anulada"].includes(request.status) ? `<button class="button button--small button--primary" data-action="validate-request" data-id="${request.id}">Validar</button>` : ""}</div>${request.status === "Devuelta a Comercial" && request.comments?.length ? `<small class="cell-subtitle">${escapeHtml(request.comments.at(-1).user)}: ${escapeHtml(request.comments.at(-1).text)}</small>` : ""}</td>
   </tr>`;
   });
+  const returnedCount = commercialRequests.filter((request) => request.status === "Devuelta a Comercial").length;
   return `
     ${pageHeading("Área Comercial · Solicitudes", "Solicitudes comerciales", "Coordinación de entregas a clientes u obras con referencia comercial de origen.")}
     ${canView ? salesSourceNotice(state.salesSource) : notice("Acceso de área", "Esta vista corresponde a Comercial. Usa la bandeja unificada si el perfil es Logística.", "warning")}
+    ${returnedCount ? notice(`${returnedCount} solicitud(es) devuelta(s) por Logística`, "Revisa los comentarios en \"Mis solicitudes\" y responde: corrige cantidades y reenvía, o anula la solicitud para liberar el saldo de la NV.", "warning") : ""}
+    ${canView ? `<section class="panel">
+      ${sectionHeader("Mis solicitudes", "Estado de las solicitudes enviadas a Logística.", searchBar("Buscar solicitud, NV o cliente"))}
+      ${dataTable(["Solicitud", "NV / vendedor", "Cliente / RUT", "Fecha requerida", "Estado", "Despacho", "Acciones"], rows, "Aún no hay solicitudes enviadas.")}
+    </section>` : ""}
     <section class="panel">
       ${sectionHeader("Notas de Venta · artículos pendientes", "Origen de solicitudes comerciales. Las cantidades pendientes provienen del informe de artículos pendientes por nota de venta de Compudata, importado en MySQL VGV.", `${searchBar("Buscar NV, cliente, RUT u OC")}${canCreate ? `<div class="table-actions">${button("Actualizar", "refresh-sales-notes", "secondary")}${button("Cargar archivo", "upload-sales-notes", "secondary")}<input type="file" id="sales-notes-file" accept=".csv,.xls,.xlsx" hidden></div>` : ""}`)}
       ${filterToolbar("Fecha de emisión", noteRows.length)}

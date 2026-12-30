@@ -305,7 +305,8 @@ function commercialSummary(state) {
   const alertCount = lines.reduce((sum, line) => sum + (line.alerts?.length || 0), 0);
   const clients = new Set(salesNotes.map((note) => note.clientRut || note.client)).size;
   const notesWithRequest = new Set(commercialRequests.map((item) => item.nvId)).size;
-  const awaitingValidation = commercialRequests.filter((item) => !item.validation).length;
+  const awaitingValidation = commercialRequests.filter((item) => !item.validation && !["Devuelta a Comercial", "Anulada"].includes(item.status)).length;
+  const returnedCount = commercialRequests.filter((item) => item.status === "Devuelta a Comercial").length;
   const readyToPlan = commercialRequests.filter(canPlanRequest).length;
 
   const bySeller = new Map();
@@ -339,7 +340,7 @@ function commercialSummary(state) {
         ${metricCard("Notas de venta pendientes", String(salesNotes.length), `${clients} clientes · ${lines.length} líneas`, icon("request"))}
         ${metricCard("Monto pendiente", money(pendingAmount), "Compudata · MySQL VGV", icon("guide"))}
         ${metricCard("NV con solicitud", `${notesWithRequest}/${salesNotes.length}`, "Notas con al menos una solicitud", icon("check"))}
-        ${metricCard("Solicitudes comerciales", String(commercialRequests.length).padStart(2, "0"), `${awaitingValidation} por validar · ${readyToPlan} listas para planificar`, icon("request"))}
+        ${metricCard("Solicitudes comerciales", String(commercialRequests.length).padStart(2, "0"), `${awaitingValidation} por validar · ${readyToPlan} listas para planificar${returnedCount ? ` · ${returnedCount} devueltas` : ""}`, icon("request"))}
         ${metricCard("Inconsistencias del archivo", String(alertCount).padStart(2, "0"), "Líneas con alertas a revisar", icon("alert"))}
       </div>
       <div class="dashboard-grid">

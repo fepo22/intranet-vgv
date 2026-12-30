@@ -1,10 +1,10 @@
-import { getState, applyServerRequest, discardLocalRequest, mergeRemoteRequests, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setActiveSellerCode, setAdminUsers, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, setTollRecords, setFuelRecords, setVehicleGpsOdometers, setVehicleGpsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, updatePlan, cancelPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp, importTollRecords } from "./data/store.js";
+import { getState, applyServerRequest, discardLocalRequest, mergeRemoteRequests, returnRequestToCommercial, respondReturnedRequest, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setActiveSellerCode, setAdminUsers, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, setTollRecords, setFuelRecords, setVehicleGpsOdometers, setVehicleGpsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, updatePlan, cancelPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp, importTollRecords } from "./data/store.js";
 import { renderShell, routesForRole, toggleNavGroup, moveNavItem, resetNavOrder } from "./components/layout.js";
 import { escapeHtml } from "./components/ui.js";
 import { renderDashboard, renderCommercialDashboard, renderSupplyDashboard, renderAgingDetail, agingTitle, agingCsv } from "./views/dashboard.js";
 import { renderBulkUserImportForm, renderDrivers, renderUsers, renderVehicles, renderUserForm, renderResetUserPasswordForm, renderChangePasswordForm } from "./views/master-data.js";
-import { renderFollowUpForm, renderQuotationDetail, renderRequestDetail, renderRequestForm, renderRequests, renderSalesNoteDetail, requestLineRow } from "./views/requests.js";
-import { renderAssignmentForm, renderAssignments, renderPickupForm, renderRequestPrint, renderStopForm, renderStops, renderValidation, renderValidationForm } from "./views/logistics.js";
+import { renderFollowUpForm, renderQuotationDetail, renderRequestDetail, renderRequestForm, renderRequests, renderRespondRequestForm, renderSalesNoteDetail, requestLineRow } from "./views/requests.js";
+import { renderAssignmentForm, renderAssignments, renderPickupForm, renderRequestPrint, renderReturnRequestForm, renderStopForm, renderStops, renderValidation, renderValidationForm } from "./views/logistics.js";
 import { guideRequestOption, renderGuideDetail, renderGuideForm, renderGuides, renderPlanDetail, renderPlanForm, renderPlanEditForm, renderPlanCancelForm, renderPlans, renderReopenGuideForm } from "./views/plans-guides.js";
 import { renderDeliveryForm, renderDriverView } from "./views/driver.js";
 import { renderDeliveries, renderResolveCaseForm } from "./views/deliveries.js";
@@ -682,6 +682,39 @@ async function handleSubmit(event) {
         showToast(`${updated.id}: validación guardada.`);
         return;
       }
+      case "return-request": {
+        requireRole(["Logística", "Gerencia"]);
+        const request = returnRequestToCommercial(form.dataset.requestId, data.get("comment"), getActiveUserName());
+        closeModal();
+        renderApp();
+        showToast(`${request.id} devuelta a Comercial con tu comentario.`);
+        return;
+      }
+      case "request-response": {
+        requireRole(["Comercial", "Gerencia"]);
+        const requestId = form.dataset.requestId;
+        const current = getState().requests.find((item) => item.id === requestId);
+        const quantities = {};
+        (current?.lines || []).forEach((line) => { quantities[line.id] = Number(data.get(`qty-${line.id}`)); });
+        const body = { action: data.get("action"), comment: data.get("comment"), quantities };
+        let request;
+        if (isPreview || !adminSession || stateWriterRoles.includes(activeRole)) {
+          request = respondReturnedRequest(requestId, body, getActiveUserName());
+        } else {
+          const response = await apiFetch(`/api/estado/solicitudes/${encodeURIComponent(requestId)}/respuesta`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok || !payload.request) throw new Error(payload.error || "No se pudo enviar la respuesta a Logística.");
+          request = applyServerRequest(requestId, payload.request);
+        }
+        closeModal();
+        renderApp();
+        showToast(request.status === "Anulada" ? `${request.id} anulada; el saldo de la NV quedó disponible.` : `${request.id} reenviada a Logística.`);
+        return;
+      }
       case "plan": {
         requireRole(["Logística", "Gerencia"]);
         const plan = createPlan({
@@ -1057,6 +1090,14 @@ function handleAction(button, event) {
     case "validate-request":
       requireRole(["Logística", "Gerencia"]);
       openModal("Validar materiales", renderValidationForm(id), "Disponibilidad por línea");
+      break;
+    case "return-request":
+      requireRole(["Logística", "Gerencia"]);
+      openModal("Devolver solicitud a Comercial", renderReturnRequestForm(id), "Revierte la validación y deja comentarios");
+      break;
+    case "respond-request":
+      requireRole(["Comercial", "Gerencia"]);
+      openModal("Responder a Logística", renderRespondRequestForm(id), "Corregir y reenviar, o anular");
       break;
     case "print-request":
       openModal("Impresión de solicitud", renderRequestPrint(id), "Vista previa para imprimir");
@@ -1560,7 +1601,7 @@ const fleetCostRoles = ["Gerencia", "Administrativo"];
 // Deben coincidir con GET /api/notas-pendientes, /api/stock y /api/oc en api/routes/api.php.
 const salesReaderRoles = ["Administrador", "Gerencia", "Comercial", "Abastecimiento"];
 const stockReaderRoles = ["Administrador", "Gerencia", "Abastecimiento", "Comercial", "Logística"];
-const ocReaderRoles = ["Administrador", "Gerencia", "Abastecimiento", "Comercial"];
+const ocReaderRoles = ["Administrador", "Gerencia", "Abastecimiento", "Comercial", "Logística"];
 // La API autoriza por el rol de la cuenta, no por la vista activa.
 const apiRole = () => adminSession?.role || getState().activeRole;
 // Comercial y Abastecimiento no reescriben el estado completo: envían solo la solicitud nueva.
@@ -1581,16 +1622,19 @@ async function persistNewRequest(request) {
   }
 }
 
-const requestInboxRoutes = ["planning-inbox", "validation", "commercial-requests", "supply-requests", "plans"];
+const requestInboxRoutes = ["planning-inbox", "validation", "commercial-requests", "commercial-dashboard", "supply-requests", "plans"];
+const requestReaderRoles = [...stateWriterRoles, "Comercial", "Abastecimiento"];
 async function refreshRemoteRequests() {
   if (isPreview || restoring || !adminSession || mustChangePassword() || loggingOut) return;
-  if (!stateWriterRoles.includes(getState().activeRole)) return;
+  const role = getState().activeRole;
+  if (!requestReaderRoles.includes(role)) return;
   try {
     const response = await apiFetch("/api/estado");
     if (!response.ok) return;
-    const added = mergeRemoteRequests(await response.json());
-    if (added && !document.getElementById("modal-root")?.hasChildNodes()) {
-      showToast(`${added} solicitud(es) nueva(s) recibida(s).`);
+    const changed = mergeRemoteRequests(await response.json(), { replaceAll: !stateWriterRoles.includes(role) });
+    if (changed && !document.getElementById("modal-root")?.hasChildNodes()) {
+      renderApp();
+      showToast(`${changed} solicitud(es) nueva(s) o actualizada(s).`);
     }
   } catch {
     // Reintenta en el siguiente ciclo.

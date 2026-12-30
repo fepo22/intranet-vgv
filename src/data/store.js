@@ -316,15 +316,33 @@ export function discardLocalRequest(requestId) {
   state.audit = state.audit.filter((entry) => entry.entity !== requestId);
 }
 
-// Incorpora solicitudes creadas desde otras cuentas sin pisar cambios locales.
-export function mergeRemoteRequests(snapshot) {
+// Incorpora solicitudes creadas o actualizadas desde otras cuentas sin pisar cambios locales.
+// replaceAll: perfiles que no guardan el estado completo (Comercial, Abastecimiento) adoptan la versión del servidor.
+export function mergeRemoteRequests(snapshot, { replaceAll = false } = {}) {
   const remote = snapshot?.collections?.requests;
   if (!Array.isArray(remote)) return 0;
-  const known = new Set(state.requests.map((item) => item.id));
-  const added = remote.filter((item) => item?.id && !known.has(item.id));
-  if (added.length) state.requests = [...added, ...state.requests];
   nextRequest = Math.max(nextRequest, Number(snapshot.counters?.nextRequest) || 0);
-  return added.length;
+  const local = new Map(state.requests.map((item) => [item.id, item]));
+  if (replaceAll) {
+    const changed = remote.filter((item) => JSON.stringify(local.get(item?.id)) !== JSON.stringify(item)).length;
+    state.requests = remote;
+    return changed;
+  }
+  let changed = 0;
+  const added = [];
+  remote.forEach((item) => {
+    if (!item?.id) return;
+    const current = local.get(item.id);
+    if (!current) {
+      added.push(item);
+      changed += 1;
+    } else if ((Number(item.revision) || 0) > (Number(current.revision) || 0)) {
+      state.requests[state.requests.indexOf(current)] = item;
+      changed += 1;
+    }
+  });
+  if (added.length) state.requests = [...added, ...state.requests];
+  return changed;
 }
 
 export function getActiveUserName() {
@@ -386,7 +404,7 @@ export function getRequestableQty(nvId, code) {
   const line = note?.lines?.find((item) => item.code === code);
   if (!line) return 0;
   const requested = state.requests
-    .filter((request) => request.nvId === nvId)
+    .filter((request) => request.nvId === nvId && request.status !== "Anulada")
     .flatMap((request) => request.lines || [])
     .filter((item) => item.code === code)
     .reduce((sum, item) => sum + (Number(item.requested) || 0), 0);
@@ -537,6 +555,7 @@ export function saveValidation(requestId, lineValues, user) {
   const request = getRequest(requestId);
   if (!request) throw new Error("No se encontró la solicitud.");
   if (request.type === "Abastecimiento") throw new Error("La validación de abastecimiento aún está pendiente de definición.");
+  if ([REQUEST_RETURNED, REQUEST_CANCELLED].includes(request.status)) throw new Error("La solicitud está devuelta a Comercial o anulada; espera su reenvío.");
 
   request.lines.forEach((line) => {
     const input = lineValues[line.id];
@@ -570,6 +589,96 @@ export function confirmMaquila(requestId, lineId, user) {
   line.maquilaConfirmedAt = nowLabel();
   logEvent(user, "Confirmó maquila", request.id, `${line.product} · ${line.code}`);
   return request;
+}
+
+export const REQUEST_RETURNED = "Devuelta a Comercial";
+export const REQUEST_CANCELLED = "Anulada";
+
+export function canReturnRequest(request) {
+  return Boolean(request
+    && (request.type || "Comercial") === "Comercial"
+    && !request.planId && !request.guideId
+    && ![REQUEST_RETURNED, REQUEST_CANCELLED].includes(request.status));
+}
+
+function addRequestComment(request, user, area, kind, text) {
+  request.comments = [...(request.comments || []), { date: nowLabel(), user, area, kind, text }];
+}
+
+// Revierte la validación y devuelve la solicitud a Comercial; la validación previa queda como antecedente.
+export function returnRequestToCommercial(requestId, comment, user) {
+  const request = getRequest(requestId);
+  if (!canReturnRequest(request)) throw new Error("Solo se devuelven solicitudes comerciales vigentes y sin planificación.");
+  const text = String(comment || "").trim();
+  if (!text) throw new Error("Agrega un comentario para la revisión comercial.");
+  request.returns = [...(request.returns || []), {
+    date: nowLabel(),
+    user,
+    comment: text,
+    previousStatus: request.status,
+    previousValidation: request.validation || null,
+    lines: request.lines.map((line) => ({
+      id: line.id, available: line.available ?? null, notAvailable: line.notAvailable ?? null,
+      maquila: Boolean(line.maquila), maquilaStatus: line.maquilaStatus || "", validationNote: line.validationNote || ""
+    }))
+  }];
+  request.lines.forEach((line) => {
+    line.available = null;
+    line.notAvailable = null;
+    line.maquila = false;
+    line.maquilaStatus = "";
+    line.validationNote = "";
+    delete line.maquilaConfirmedBy;
+    delete line.maquilaConfirmedAt;
+  });
+  delete request.validation;
+  request.status = REQUEST_RETURNED;
+  request.revision = (Number(request.revision) || 0) + 1;
+  addRequestComment(request, user, "Logística", "Devolución", text);
+  logEvent(user, "Devolvió solicitud a Comercial", request.id, text);
+  return request;
+}
+
+// Misma regla que StateController::withCommercialResponse (servidor) para Gerencia y vista previa.
+export function respondReturnedRequest(requestId, { action, comment, quantities = {} }, user) {
+  const request = getRequest(requestId);
+  if (!request || request.status !== REQUEST_RETURNED) throw new Error("La solicitud no está devuelta a Comercial.");
+  const text = String(comment || "").trim();
+  if (!text) throw new Error("Agrega un comentario para Logística.");
+  if (action === "cancel") {
+    request.status = REQUEST_CANCELLED;
+    addRequestComment(request, user, "Comercial", "Anulación", text);
+  } else if (action === "resend") {
+    const lines = request.lines.map((line) => {
+      const value = quantities[line.id] ?? line.requested;
+      const qty = Number(value);
+      if (!Number.isFinite(qty) || qty < 0 || qty > line.requested) {
+        throw new Error(`${line.product}: la cantidad debe estar entre 0 y ${line.requested}.`);
+      }
+      return { ...line, requested: qty };
+    }).filter((line) => line.requested > 0);
+    if (!lines.length) throw new Error("Deja al menos un material con cantidad mayor que cero, o anula la solicitud.");
+    request.lines = lines;
+    request.status = "Pendiente de validación";
+    addRequestComment(request, user, "Comercial", "Reenvío", text);
+  } else {
+    throw new Error("Selecciona reenviar o anular la solicitud.");
+  }
+  request.revision = (Number(request.revision) || 0) + 1;
+  logEvent(user, action === "cancel" ? "Anuló solicitud devuelta" : "Reenvió solicitud a Logística", request.id, text);
+  return request;
+}
+
+// OC con saldo por recibir para el código de la línea (mercadería en tránsito).
+export function getLineTransit(line) {
+  if (state.oc.status !== "ok") return null;
+  const code = String(line.code || "").trim();
+  const orders = (state.oc.lines || [])
+    .filter((item) => String(item.code).trim() === code && Number(item.pending) > 0)
+    .map((item) => ({ oc: item.oc, supplier: item.supplier, pending: Number(item.pending), ordered: item.ordered, received: item.received, unit: item.unit, warehouse: item.warehouse || "", client: item.client || "", issuedOn: item.issuedOn || "" }))
+    .sort((a, b) => String(a.issuedOn).localeCompare(String(b.issuedOn)));
+  const total = Math.round(orders.reduce((sum, item) => sum + item.pending, 0) * 1000) / 1000;
+  return { total, orders };
 }
 
 export function canPlanRequest(request) {
