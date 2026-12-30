@@ -100,7 +100,7 @@ final class ApiRouter
             (new StateController())->put($db, $admin);
         }
         if ($path === '/api/stock' && $method === 'GET') {
-            Auth::requireRole($admin, ['Gerencia', 'Abastecimiento', 'Comercial']);
+            Auth::requireRole($admin, ['Gerencia', 'Abastecimiento', 'Comercial', 'Logística']);
             (new StagingController())->stock($db, $admin);
         }
         if ($path === '/api/stock/refrescar' && $method === 'POST') {

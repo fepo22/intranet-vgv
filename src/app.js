@@ -74,7 +74,7 @@ function renderApp() {
       : getState().activeRole === "Abastecimiento"
         ? "supply-dashboard"
         : getState().activeRole === "Logística"
-          ? "planning-inbox"
+          ? "control-dashboard"
           : getState().activeRole === "Facturación"
             ? "guides"
             : getState().activeRole === "Conductor"
@@ -1329,7 +1329,7 @@ async function loadSalesNotes(url = "/api/notas-pendientes", options = {}, succe
     const response = await apiFetch(url, options);
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
-      if (response.status === 403 || response.status === 406) {
+      if ((response.status === 403 || response.status === 406) && !payload.error) {
         throw new Error("El servidor bloqueó el archivo antes de procesarlo (HTTP " + response.status + "). Solicita revisar ModSecurity para esta ruta.");
       }
       throw new Error(payload.error || "No se pudieron cargar los pendientes.");
@@ -1514,7 +1514,7 @@ async function loadStock(refresh = false, background = false) {
 }
 
 window.setInterval(() => {
-  if (!isPreview && adminSession && !mustChangePassword() && !loggingOut && !restoring) loadStock(false, true);
+  if (!isPreview && adminSession && !mustChangePassword() && !loggingOut && !restoring && stockReaderRoles.includes(apiRole())) loadStock(false, true);
 }, 60 * 1000);
 window.setInterval(() => {
   if (!isPreview && adminSession && !mustChangePassword() && !loggingOut && !restoring) loadGpsOdometers(false);
@@ -1526,6 +1526,12 @@ let restoring = true;
 // Deben coincidir con los roles de PUT /api/estado y GET /api/autopistas|combustible en api/routes/api.php.
 const stateWriterRoles = ["Gerencia", "Logística", "Administrativo"];
 const fleetCostRoles = ["Gerencia", "Logística", "Administrativo"];
+// Deben coincidir con GET /api/notas-pendientes, /api/stock y /api/oc en api/routes/api.php.
+const salesReaderRoles = ["Administrador", "Gerencia", "Comercial", "Abastecimiento"];
+const stockReaderRoles = ["Administrador", "Gerencia", "Abastecimiento", "Comercial", "Logística"];
+const ocReaderRoles = ["Administrador", "Gerencia", "Abastecimiento", "Comercial"];
+// La API autoriza por el rol de la cuenta, no por la vista activa.
+const apiRole = () => adminSession?.role || getState().activeRole;
 function scheduleSave() {
   if (isPreview || restoring || !adminSession || mustChangePassword() || loggingOut) return;
   if (!stateWriterRoles.includes(getState().activeRole)) return;
@@ -1572,6 +1578,8 @@ async function restoreAdminApp(admin, expiresInSeconds) {
     window.location.hash = "/commercial-dashboard";
   } else if (getState().activeRole === "Abastecimiento" && (!window.location.hash || currentRoute() === "dashboard")) {
     window.location.hash = "/supply-dashboard";
+  } else if (getState().activeRole === "Logística" && (!window.location.hash || currentRoute() === "dashboard")) {
+    window.location.hash = "/control-dashboard";
   }
   restoring = true;
   try {
@@ -1588,9 +1596,10 @@ async function restoreAdminApp(admin, expiresInSeconds) {
   if (!adminSession) return;
   restoring = false;
   renderApp();
-  loadSalesNotes();
-  loadStock();
-  loadOc();
+  const role = apiRole();
+  if (salesReaderRoles.includes(role)) loadSalesNotes();
+  if (stockReaderRoles.includes(role)) loadStock();
+  if (ocReaderRoles.includes(role)) loadOc();
   if (["Gerencia", "Administrativo"].includes(getState().activeRole)) loadImports();
   if (fleetCostRoles.includes(getState().activeRole)) {
     loadTolls();

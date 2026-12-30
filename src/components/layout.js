@@ -67,7 +67,7 @@ export function routesForRole(role) {
   if (role === "Gerencia") return new Set(ids);
   if (role === "Comercial") return new Set(["commercial-dashboard", "commercial-requests"]);
   if (role === "Abastecimiento") return new Set(["supply-dashboard", "inventory", "supply-requests"]);
-  if (role === "Logística") return new Set(["dashboard", "planning-inbox", "validation", "assignments", "stops", "guides", "plans", "deliveries", "incidents", "control-dashboard", "maintenance"]);
+  if (role === "Logística") return new Set(["control-dashboard", "maintenance", "vehicles", "drivers", "planning-inbox", "validation", "assignments", "stops", "guides", "plans", "deliveries", "incidents"]);
   if (role === "Facturación") return new Set(["guides", "plans"]);
   if (role === "Conductor") return new Set(["driver", "deliveries"]);
   if (role === "Administrativo") return new Set(["users", "vehicles", "drivers", "control-dashboard", "maintenance", "audit", "gps"]);
