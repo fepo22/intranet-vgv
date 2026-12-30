@@ -1,4 +1,4 @@
-import { getState, canUploadFiles, applyServerRequest, discardLocalRequest, mergeSnapshots, returnRequestToCommercial, respondReturnedRequest, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setActiveSellerCode, setPortfolioSellers, setAdminUsers, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, setTollRecords, setFuelRecords, setVehicleGpsOdometers, setVehicleGpsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, updatePlan, cancelPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp, importTollRecords } from "./data/store.js";
+import { getState, canUploadFiles, applyServerRequest, discardLocalRequest, mergeSnapshots, returnRequestToCommercial, respondReturnedRequest, exportSnapshot, importSnapshot, getActiveUserName, setActiveUserName, setActiveRole, setActiveSellerCode, setPortfolioSellers, setAdminUsers, setAdminUsersStatus, setSalesNotes, setSalesSourceError, setSalesSourceLoading, setStock, setStockError, setOc, setOcError, setImports, setImportsError, setTollRecords, setFuelRecords, setVehicleGpsOdometers, setVehicleGpsError, createRequest, createSupplyRequest, saveValidation, confirmMaquila, createPlan, updatePlan, cancelPlan, assignPlanResources, addGuideToPlan, addStop, recordPickup, recordDelivery, reopenGuide, resolveReviewCase, createIncident, createMaintenanceRecord, setMaintenancePeriod, saveNoteFollowUp, importTollRecords } from "./data/store.js";
 import { renderShell, routesForRole, toggleNavGroup, moveNavItem, resetNavOrder } from "./components/layout.js";
 import { escapeHtml } from "./components/ui.js";
 import { renderDashboard, renderCommercialDashboard, renderSupplyDashboard, renderAgingDetail, agingTitle, agingCsv } from "./views/dashboard.js";
@@ -900,6 +900,10 @@ async function loadUsers() {
     setAdminUsers(payload.users || []);
     if (currentRoute() === "users") renderApp();
   } catch (error) {
+    if (!getState().adminUsers.length) {
+      setAdminUsersStatus("error");
+      if (currentRoute() === "users") renderApp();
+    }
     showToast(error.message);
   }
 }
@@ -1875,6 +1879,7 @@ async function initializeAdminApp() {
     const previewUser = previewParams.get("user");
     const allowedPreviewRoles = ["Administrador", "Gerencia", "Comercial", "Abastecimiento", "Logística", "Facturación", "Conductor", "Administrativo"];
     adminSession = { username: previewUser || "Vista previa", preview: true };
+    setAdminUsersStatus("preview");
     setActiveUserName(adminSession.username);
     if (allowedPreviewRoles.includes(previewRole)) setActiveRole(previewRole);
     const previewSellerCode = Number(previewParams.get("sellerCode"));

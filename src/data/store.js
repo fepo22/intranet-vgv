@@ -5,6 +5,7 @@ const state = {
   activeSellerCode: null,
   portfolioSellers: [],
   adminUsers: [],
+  adminUsersStatus: "pending",
   users: [
     { id: "USR-000", code: 0, name: "Oficina 3", email: "Pendiente", roles: ["Comercial"], status: "Activo" },
     { id: "USR-001", code: 1, name: "Oficina", email: "Pendiente", roles: ["Comercial"], status: "Activo" },
@@ -457,6 +458,12 @@ export function setActiveRole(role) {
 
 export function setAdminUsers(users) {
   state.adminUsers = Array.isArray(users) ? users : [];
+  state.adminUsersStatus = "ready";
+}
+
+// "pending" mientras se espera al servidor, "error" si falló, "preview" en la vista previa sin API.
+export function setAdminUsersStatus(status) {
+  state.adminUsersStatus = status;
 }
 
 export function getRequest(requestId) {

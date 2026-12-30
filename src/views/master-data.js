@@ -16,8 +16,9 @@ function portfolioLabel(user) {
 }
 
 export function renderUsers() {
-  const { users, adminUsers, activeRole } = getState();
-  const accounts = adminUsers.length ? adminUsers : users.map((user) => ({
+  const { users, adminUsers, adminUsersStatus, activeRole } = getState();
+  // Los usuarios de ejemplo del MVP solo se usan en la vista previa; en producción se espera la lista real.
+  const accounts = adminUsersStatus !== "preview" ? adminUsers : users.map((user) => ({
     id: user.id,
     fullName: user.name,
     email: user.email === "Pendiente" ? "" : user.email,
@@ -38,7 +39,8 @@ export function renderUsers() {
     <div class="notice notice--info"><span class="notice__symbol">i</span><div><strong>Gestión de usuarios</strong><p>El acceso se determina por el rol guardado en la cuenta autenticada.</p></div></div>
     <section class="panel">
       ${sectionHeader("Cuentas registradas", "Altas, bajas, edición y restablecimiento de contraseñas.", searchBar("Buscar usuario, correo o rol"))}
-      ${dataTable(["Usuario", "Correo", "Rol", "Cód. vendedor / cartera", "Estado", "Acciones"], rows, "No hay usuarios.")}
+      ${dataTable(["Usuario", "Correo", "Rol", "Cód. vendedor / cartera", "Estado", "Acciones"], rows,
+        adminUsersStatus === "pending" ? "Cargando cuentas…" : adminUsersStatus === "error" ? "No se pudieron cargar las cuentas. Intenta nuevamente." : "No hay usuarios.")}
     </section>
   `;
 }
